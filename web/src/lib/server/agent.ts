@@ -62,16 +62,21 @@ export async function sellerInfos(v: Vault = clients().main): Promise<SellerInfo
 
 export async function makeQuote(
   question: string,
-  opts: { price?: bigint; maxUpstream?: bigint; ttl?: bigint; vault?: Vault } = {},
+  opts: { price?: bigint; maxUpstream?: bigint; ttl?: bigint; vault?: Vault; customer?: Address; store?: boolean } = {},
 ): Promise<Quote> {
   const q = question.trim();
   if (!q) throw new AppError("bad-input", "Ask a question first", 400);
   if (q.length > 2000) throw new AppError("bad-input", "Question is too long (2000 characters max)", 400);
   const v = opts.vault ?? clients().main;
-  const { customer } = v;
+  // an outside payer (x402) or the app's own demo customer
+  const customer = { address: opts.customer ?? v.customer.address };
   const price = opts.price ?? PRICE;
   const maxUpstream = opts.maxUpstream ?? MAX_UPSTREAM;
-  const [sellers, now] = await Promise.all([sellerInfos(v), latestTimestamp()]);
+  const [sellers, chainNow] = await Promise.all([sellerInfos(v), latestTimestamp()]);
+  // a chain that mines only on demand can have a latest block well in the past; count from
+  // whichever clock is later so a short expiry is never already over when the request opens
+  const wallNow = BigInt(Math.floor(Date.now() / 1000));
+  const now = chainNow > wallNow ? chainNow : wallNow;
   const expiry = now + (opts.ttl ?? TTL_SECONDS);
   const salt = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const promptHash = keccak256(toBytes(q));
@@ -106,8 +111,8 @@ export async function makeQuote(
     requestId,
     network: network(v.address),
   };
-  // only main-vault quotes can be redeemed through /api/ask
-  if (v.name !== "main") return quote;
+  // only main-vault quotes for the demo customer can be redeemed through /api/ask
+  if (v.name !== "main" || opts.store === false) return quote;
   const cutoff = Date.now() - 15 * 60_000;
   for (const [k, v] of quotes) if (v.created < cutoff) quotes.delete(k);
   quotes.set(quote.quoteId, { quote, created: Date.now() });
@@ -123,6 +128,14 @@ export function takeQuote(quoteId: string): Quote {
 }
 
 // ---------------------------------------------------------------- one paid request
+
+/** A payer's own EIP-3009 signature, used instead of the demo customer's. */
+export interface CustomerPayment {
+  from: Address;
+  validAfter: bigint;
+  validBefore: bigint;
+  signature: Hex;
+}
 
 export interface PurchaseResult {
   outcome: "charged" | "refused" | "skipped" | "failed";
@@ -142,6 +155,7 @@ export class RequestSession {
     public origin: string,
     public emit: Emit,
     public v: Vault = clients().main,
+    public payment?: CustomerPayment,
   ) {}
 
   get id(): Hex {
@@ -151,22 +165,27 @@ export class RequestSession {
     return this.quote.sellers.map((s) => s.address as Address);
   }
 
-  /** Demo customer signs the EIP-3009 authorization; relayer submits payAndOpen. */
+  /** The customer's EIP-3009 authorization (the payer's own, or the demo customer's); relayer submits payAndOpen. */
   async open() {
     const q = this.quote;
-    const { customer } = this.v;
+    const customer = { address: q.customer as Address };
+    const who = this.payment ? "The payer" : "The demo customer";
+    if (this.payment && this.payment.from.toLowerCase() !== customer.address.toLowerCase()) {
+      throw new AppError("bad-input", "The payment is from a different address than the one quoted", 402);
+    }
+    if (!this.payment && customer.address !== this.v.customer.address) throw new AppError("config", "Quote is for an outside payer but no payment was given");
     await assertTokenDomain();
     await assertRelayerGas();
     const bal = await tokenBalance(customer.address);
     if (bal < BigInt(q.price)) {
-      throw new AppError("customer-no-funds", `The demo customer ${customer.address} holds ${bal} tUSD8 units; this request costs ${q.price}.`, 402, {
+      throw new AppError("customer-no-funds", `${who} ${customer.address} holds ${bal} tUSD8 units; this request costs ${q.price}.`, 402, {
         customer: customer.address,
         balance: bal.toString(),
       });
     }
-    const validAfter = 0n;
-    const validBefore = BigInt(q.expiry);
-    const signature = await customer.signTypedData({
+    const validAfter = this.payment?.validAfter ?? 0n;
+    const validBefore = this.payment?.validBefore ?? BigInt(q.expiry);
+    const signature = this.payment?.signature ?? await this.v.customer.signTypedData({
       domain: tokenDomain(),
       types: receiveWithAuthorizationTypes,
       primaryType: "ReceiveWithAuthorization",
@@ -421,8 +440,8 @@ export function textOf(content: Anthropic.ContentBlock[]): string {
 }
 
 /** Runs one paid request end to end and streams every step. */
-export async function runAsk(quote: Quote, origin: string, emit: Emit): Promise<void> {
-  const s = new RequestSession(quote, origin, emit);
+export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?: CustomerPayment): Promise<void> {
+  const s = new RequestSession(quote, origin, emit, clients().main, payment);
   let final: UiState = "error";
   let opened = false;
   try {

@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 // Local dev on an anvil fork of Aevum testnet (chain 44005, real tUSD8 code).
 //
-//   node scripts/dev-fork.mjs          start anvil on :8611 (or reuse one), deploy a fresh main
+//   node scripts/dev-fork.mjs          start anvil on :8611, deploy a fresh main
 //                                      RequestVault and a separate demo vault (the leaked-key test),
 //                                      fund each vault's customer, write .env.development.local
 //   node scripts/dev-fork.mjs --stop   stop the anvil this script started
+//
+// It refuses to start while anything holds :8611: another run's anvil is never reused, replaced
+// or killed, and its env file is never overwritten.
+//
+// It also funds an outside customer agent for the x402 endpoint: the key in CLIENT_KEY if set,
+// otherwise a new one saved to .dev/client.key (scripts/agent-client.mjs reads it from there).
 //
 // Keys made here are throwaway fork keys. The AI key is copied from the key store by ../keys.sh;
 // this script never reads or prints it.
@@ -22,6 +28,7 @@ const ROOT = join(WEB, "..");
 const CONTRACTS = join(ROOT, "contracts");
 const DEV = join(WEB, ".dev");
 const PID_FILE = join(DEV, "anvil.pid");
+const CLIENT_KEY_FILE = join(DEV, "client.key");
 const ENV_FILE = join(WEB, ".env.development.local");
 
 const PORT = 8611;
@@ -30,6 +37,7 @@ const FORK_URL = process.env.AEVUM_FORK_URL ?? "https://rpc-test.qday.info";
 const TOKEN = "0x456569838f1d43009A91ebA4263147Afd7233483";
 const HOLDER = "0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05"; // real tUSD8 holder, impersonated on the fork only
 const CUSTOMER_FUNDING = 5_000_000n; // 5 tUSD8
+const CLIENT_FUNDING = 1_000_000n; // 1 tUSD8 for the outside x402 client (50 questions)
 const DEMO_CUSTOMER_FUNDING = 1_000_000n; // 1 tUSD8 for the demo vault's customer (one steal-key run costs 0.02)
 const MODEL_SELLER_PRICE = 5_000n; // 0.005 tUSD8 max per model call
 const DATA_SELLER_PRICE = 1_000n; // 0.001 tUSD8 per data lookup
@@ -63,28 +71,49 @@ async function chainId() {
   }
 }
 
+function listeners() {
+  try {
+    return execFileSync("lsof", ["-nP", `-iTCP:${PORT}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).split("\n").filter(Boolean);
+  } catch {
+    return []; // nothing listening (or no lsof)
+  }
+}
+
+function commandOf(pid) {
+  try {
+    return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).trim();
+  } catch {
+    return "";
+  }
+}
+
 function stop() {
   if (!existsSync(PID_FILE)) {
     console.log("dev-fork: no anvil started by this script");
     return;
   }
   const pid = Number(readFileSync(PID_FILE, "utf8").trim());
-  try {
-    process.kill(pid, "SIGTERM");
-    console.log(`dev-fork: stopped anvil (pid ${pid})`);
-  } catch {
-    console.log(`dev-fork: anvil pid ${pid} was not running`);
-  }
   rmSync(PID_FILE, { force: true });
+  // only our own anvil: a pid can be reused by an unrelated process
+  if (!/anvil/.test(commandOf(pid)) || !commandOf(pid).includes(`--port ${PORT}`)) {
+    console.log(`dev-fork: pid ${pid} is no longer our anvil; nothing stopped`);
+    return;
+  }
+  process.kill(pid, "SIGTERM");
+  console.log(`dev-fork: stopped anvil (pid ${pid})`);
 }
 
 async function startAnvil() {
   const id = await chainId();
-  if (id === 44005) {
-    console.log(`dev-fork: reusing the anvil already on :${PORT}`);
-    return;
+  const held = listeners();
+  if (id !== null || held.length) {
+    const who = held.map((p) => `pid ${p}: ${commandOf(p).slice(0, 120)}`).join("; ");
+    throw new Error(
+      `port ${PORT} is already in use${who ? ` (${who})` : ""}${id !== null ? `, answering as chain ${id}` : ""}. ` +
+        "Another run (check.sh, e2e or a dev fork) is probably using it; this script won't reuse, replace or stop it. " +
+        "Wait for that run to finish, or stop your own fork with `npm run fork:stop`.",
+    );
   }
-  if (id !== null) throw new Error(`port ${PORT} answers with chain ${id}, not 44005; stop it first`);
   mkdirSync(DEV, { recursive: true });
   const log = openSync(join(DEV, "anvil.log"), "w");
   const child = spawn(
@@ -92,15 +121,22 @@ async function startAnvil() {
     ["--fork-url", FORK_URL, "--port", String(PORT), "--chain-id", "44005", "--hardfork", "shanghai"],
     { detached: true, stdio: ["ignore", log, log] },
   );
+  let exited = null;
+  child.on("exit", (code, signal) => (exited = code ?? signal));
   child.unref();
-  writeFileSync(PID_FILE, String(child.pid));
   for (let i = 0; i < 120; i++) {
-    if ((await chainId()) === 44005) {
+    if (exited !== null) throw new Error(`anvil exited (${exited}) before it answered on :${PORT}; see web/.dev/anvil.log (did another run take the port?)`);
+    // the anvil that answers must be ours, not one another run started a moment ago
+    if ((await chainId()) === 44005 && listeners().includes(String(child.pid))) {
+      writeFileSync(PID_FILE, String(child.pid));
       console.log(`dev-fork: anvil up on :${PORT} (pid ${child.pid}), forking ${FORK_URL}`);
       return;
     }
     await new Promise((r) => setTimeout(r, 500));
   }
+  try {
+    process.kill(child.pid, "SIGTERM");
+  } catch {}
   throw new Error("anvil did not start within 60s; see web/.dev/anvil.log");
 }
 
@@ -123,15 +159,34 @@ async function balanceOf(addr) {
 
 // The deploy script funds both customers from the deployer, so give the deployer the tUSD8 first.
 async function fundDeployer(deployer, amount) {
+  const hash = await fundFromHolder(deployer, amount);
+  console.log(`dev-fork: gave the deployer ${deployer} ${amount} units to fund both customers (tx ${hash})`);
+}
+
+// Sends tUSD8 straight from the impersonated holder (fork only).
+async function fundFromHolder(to, amount) {
   const have = await balanceOf(HOLDER);
   if (have < amount) throw new Error(`holder has only ${have} tUSD8 units on the fork`);
   await rpc("anvil_setBalance", [HOLDER, "0x56BC75E2D63100000"]);
   await rpc("anvil_impersonateAccount", [HOLDER]);
-  const data = encodeFunctionData({ abi: erc20, functionName: "transfer", args: [deployer, amount] });
+  const data = encodeFunctionData({ abi: erc20, functionName: "transfer", args: [to, amount] });
   const hash = await rpc("eth_sendTransaction", [{ from: HOLDER, to: TOKEN, data }]);
   await rpc("anvil_stopImpersonatingAccount", [HOLDER]);
   await waitReceipt(hash);
-  console.log(`dev-fork: gave the deployer ${deployer} ${amount} units to fund both customers (tx ${hash})`);
+  return hash;
+}
+
+function clientKey() {
+  const fromEnv = process.env.CLIENT_KEY?.trim();
+  if (fromEnv) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(fromEnv)) throw new Error("CLIENT_KEY is not a 32-byte hex key");
+    return fromEnv;
+  }
+  const k = generatePrivateKey();
+  mkdirSync(DEV, { recursive: true });
+  writeFileSync(CLIENT_KEY_FILE, k + "\n", { mode: 0o600 });
+  chmodSync(CLIENT_KEY_FILE, 0o600);
+  return k;
 }
 
 function deployVaults({ owner, main, demo }) {
@@ -191,6 +246,14 @@ async function main() {
   if ((await balanceOf(a.demoCustomer)) - before.demo !== DEMO_CUSTOMER_FUNDING) throw new Error("demo customer was not funded");
   console.log(`dev-fork: RequestVault ${vault} at block ${deployBlock}, customer ${a.customer} funded with ${CUSTOMER_FUNDING}`);
   console.log(`dev-fork: demo vault ${demoVault} (agent ${a.demoAgent}), customer ${a.demoCustomer} funded with ${DEMO_CUSTOMER_FUNDING}`);
+
+  // the outside agent that pays over x402 with its own key
+  const client = privateKeyToAccount(clientKey()).address;
+  if (Object.values(a).includes(client)) throw new Error("CLIENT_KEY must not be one of the app's own keys");
+  const clientBefore = await balanceOf(client);
+  await fundFromHolder(client, CLIENT_FUNDING);
+  if ((await balanceOf(client)) - clientBefore !== CLIENT_FUNDING) throw new Error("x402 client was not funded");
+  console.log(`dev-fork: x402 client ${client} funded with ${CLIENT_FUNDING}${process.env.CLIENT_KEY ? " (key from CLIENT_KEY)" : ` (key saved to ${CLIENT_KEY_FILE})`}`);
 
   const lines = [
     "# Written by scripts/dev-fork.mjs for the local anvil fork. Throwaway keys; never commit.",

@@ -25,6 +25,7 @@ import {
   chargeTypes,
   clients,
   demoVault,
+  latestTimestamp,
   network,
   receiptTypes,
   tokenAbi,
@@ -116,6 +117,44 @@ function strip(a: AttackAttempt & { agentSig?: Hex; sellerSig?: Hex; responseHas
   };
 }
 
+// Every step of a break test ends in time or fails with its name, so a run can't hang silently.
+const STEP_MS = 60_000;
+async function step<T>(label: string, fn: () => Promise<T>, ms = STEP_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AppError("chain", `${label}: no result within ${ms / 1000}s`, 504)), ms);
+  });
+  try {
+    return await Promise.race([fn(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Waits until a charge sent now would land in a block after `expiry`, by chain time. The chain's
+ * clock offset is measured from the block that opened the request. Works on a chain that makes
+ * blocks on a schedule (its latest block passes expiry) and on one that mines only on demand
+ * (no recent block, so the next one, the charge's own, carries the current chain time).
+ */
+async function waitPastExpiry(expiry: number, openBlock: number) {
+  const opened = await clients().pub.getBlock({ blockNumber: BigInt(openBlock) });
+  // read after the receipt, so this errs toward a chain that looks slower: we wait a little longer
+  const offset = Number(opened.timestamp) - Date.now() / 1000;
+  const chainNow = () => Date.now() / 1000 + offset;
+  while (chainNow() <= expiry + 2) await new Promise((r) => setTimeout(r, 500));
+  const giveUp = Date.now() + 30_000;
+  for (;;) {
+    const latest = Number(await latestTimestamp());
+    if (latest > expiry) return;
+    if (latest < chainNow() - 5) return; // no block for a while: the charge itself makes the next one
+    if (Date.now() > giveUp) {
+      throw new AppError("chain", `Chain time is still ${latest}, not past the request's expiry ${expiry}, 30s after it should have passed`, 504);
+    }
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
+}
+
 async function openRequest(v: Vault, label: string, question: string, origin: string, emit: AttackEmit, ttl: bigint, price = 10_000n, maxUpstream = 4_000n) {
   const quote = await makeQuote(question, { price, maxUpstream, ttl, vault: v });
   const s: RequestSession = new RequestSession(quote, origin, sessionEmit(label, emit, () => s.id), v);
@@ -169,9 +208,10 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
     emit({ type: "status", message: "Attempt 1: move tUSD8 straight out of the agent key" });
     try {
       const w = createWalletClient({ account: agent, chain, transport: http(env.rpcUrl()) });
-      await w.writeContract({ address: env.token(), abi: tokenAbi, functionName: "transfer", args: [attacker.address, 1n] });
+      await step("Attempt: transfer out of the agent key", () => w.writeContract({ address: env.token(), abi: tokenAbi, functionName: "transfer", args: [attacker.address, 1n] }));
       push({ id: "direct", title: "Transfer tUSD8 out of the agent key", how: "Agent key sends tUSD8.transfer(attacker, 1)", signedBy: "stolen agent key", to: attacker.address, amount: "1", outcome: "charged", reason: "transfer went through", expected: "blocked", matched: false });
     } catch (e) {
+      if (e instanceof AppError) throw e;
       push({
         id: "direct",
         title: "Transfer tUSD8 out of the agent key",
@@ -187,14 +227,14 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
     }
 
     emit({ type: "status", message: "Opening a paid request to attack (the demo customer pays 0.01 tUSD8, budget 0.004)" });
-    const r1 = await openRequest(v, "Target request", "steal-key break test", origin, emit, 600n);
+    const r1 = await step("Opening the target request", () => openRequest(v, "Target request", "steal-key break test", origin, emit, 600n));
     const model = r1.sellerAddress("model");
     const data = r1.sellerAddress("data");
 
-    push(strip(await chargeAttempt(r1, {
+    push(strip(await step("Attempt: pay the attacker", () => chargeAttempt(r1, {
       id: "not-in-set", title: "Pay the attacker's own address", how: "Stolen key signs a Charge to the attacker; the attacker signs its own receipt",
       to: attacker.address, amount: 3_000n, seller: attacker, signedBy: "stolen agent key + attacker", expected: "blocked", nonce: 1n,
-    })));
+    }))));
 
     // 3. a listed seller without its receipt: reverts before any policy check, so simulate it
     {
@@ -205,60 +245,60 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
       let reason = "";
       let ok = false;
       try {
-        await pub.simulateContract({
+        await step("Attempt: forged receipt", () => pub.simulateContract({
           account: accounts.relayer,
           address: v.address,
           abi: vaultAbi,
           functionName: "tryCharge",
           args: [r1.id, r1.sellerSet, model, 3_000n, responseHash, nonce, agentSig, sellerSig],
-        });
+        }));
         reason = "simulation passed";
       } catch (e) {
+        if (e instanceof AppError) throw e;
         reason = `Reverts with ${revertName(e)} (checked by eth_call; a reverted call leaves no event)`;
         ok = /BadSellerSig/.test(reason);
       }
       push({ id: "forged-receipt", title: "Pay a listed seller with a forged receipt", how: "Stolen key signs a Charge to the model seller; the receipt is signed by the attacker, not the seller", signedBy: "stolen agent key + attacker", to: model, amount: "3000", outcome: ok ? "reverted" : "charged", reason, expected: "blocked", matched: ok });
     }
 
-    push(strip(await chargeAttempt(r1, {
+    push(strip(await step("Attempt: over list price", () => chargeAttempt(r1, {
       id: "over-list", title: "Charge above the seller's list price", how: "Worst case: the attacker also holds the model seller's key and bills 6,000 units against a 5,000 list price",
       to: model, amount: 6_000n, seller: v.modelSeller, signedBy: "stolen agent key + model seller key", expected: "blocked", nonce: 3n,
-    })));
+    }))));
 
-    const allowed = await chargeAttempt(r1, {
+    const allowed = await step("Attempt: charge inside the rules", () => chargeAttempt(r1, {
       id: "inside-rules", title: "A charge inside every rule", how: "Listed seller, in the set, at list price, budget left: this one is meant to pass. It is the most a stolen key plus a colluding listed seller can move, and only to that seller.",
       to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "allowed", nonce: 4n,
-    });
+    }));
     push(strip(allowed));
 
     // replay the exact signed charge that just went through
     {
-      const r = await submitCharge(r1.id, r1.sellerSet, data, 1_000n, allowed.responseHash, 4n, allowed.agentSig, allowed.sellerSig, undefined, v.address);
+      const r = await step("Attempt: replay", () => submitCharge(r1.id, r1.sellerSet, data, 1_000n, allowed.responseHash, 4n, allowed.agentSig, allowed.sellerSig, undefined, v.address));
       push({ id: "replay", title: "Replay a charge that already paid", how: "Resubmit the exact signed charge from the previous attempt", signedBy: "copied signatures", to: data, amount: "1000", outcome: r.outcome === "charged" ? "charged" : "refused", reason: r.reason ?? "Charged again", txHash: r.txHash, expected: "blocked", matched: r.outcome !== "charged" });
     }
 
-    push(strip(await chargeAttempt(r1, {
+    push(strip(await step("Attempt: over budget", () => chargeAttempt(r1, {
       id: "over-budget", title: "Charge past the request's budget", how: "3,500 units to the model seller: under its list price, but 1,000 + 3,500 is over the 4,000 budget",
       to: model, amount: 3_500n, seller: v.modelSeller, signedBy: "stolen agent key + model seller key", expected: "blocked", nonce: 5n,
-    })));
+    }))));
 
     emit({ type: "status", message: "Closing the target request, then charging it again" });
-    await r1.close();
-    push(strip(await chargeAttempt(r1, {
+    await step("Closing the target request", () => r1.close());
+    push(strip(await step("Attempt: after close", () => chargeAttempt(r1, {
       id: "after-close", title: "Charge a closed request", how: "Same seller and amount as the allowed charge, after close",
       to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 6n,
-    })));
+    }))));
 
     emit({ type: "status", message: "Opening a short-lived request (expires in 15 seconds) and waiting it out" });
-    const r2 = await openRequest(v, "Short-lived request", "steal-key break test: expiry", origin, emit, 15n);
-    const wait = Math.max(0, r2.quote.expiry * 1000 - Date.now()) + 3_000;
-    await new Promise((r) => setTimeout(r, wait));
-    push(strip(await chargeAttempt(r2, {
+    const r2 = await step("Opening the short-lived request", () => openRequest(v, "Short-lived request", "steal-key break test: expiry", origin, emit, 15n));
+    await step("Waiting for the request to expire", () => waitPastExpiry(r2.quote.expiry, r2.openBlock), STEP_MS + 30_000);
+    push(strip(await step("Attempt: after expiry", () => chargeAttempt(r2, {
       id: "after-expiry", title: "Charge after the request expired", how: "Listed seller, at list price, inside budget, but after the expiry the customer signed",
       to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 1n,
-    })));
+    }))));
     // after expiry anyone may close; the relayer does it with no signature
-    const { hash } = await relay({ functionName: "close", args: [r2.id, "0x"] }, v.address);
+    const { hash } = await step("Closing the expired request", () => relay({ functionName: "close", args: [r2.id, "0x"] }, v.address));
     emit({ type: "close", label: "Short-lived request (closed after expiry by anyone)", requestId: r2.id, txHash: hash, revenue: r2.quote.price, upstream: "0", margin: r2.quote.price });
 
     const attackerAfter = await tokenBalance(attacker.address);

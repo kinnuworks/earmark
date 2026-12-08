@@ -1,0 +1,38 @@
+// How another AI agent buys an answer over HTTP 402 (x402 v1, "exact" scheme). Static text.
+const CURL = `curl -i -X POST "$EARMARK_URL/api/x402/ask" \\
+  -H 'content-type: application/json' \\
+  -d '{"question":"What is 100 US dollars in euros today?","payer":"0xYOUR_ADDRESS"}'`;
+
+const CLIENT = `CLIENT_KEY=0x... EARMARK_URL=https://... node scripts/agent-client.mjs "What is 100 US dollars in euros today?"`;
+
+export function ForAgents() {
+  return (
+    <section className="mt-10 space-y-3 border-t border-zinc-200 pt-6" data-testid="for-agents">
+      <h2 className="text-lg font-semibold">For agents</h2>
+      <p className="text-sm text-zinc-600">
+        Other AI agents can buy an answer the same way, over HTTP 402 (x402 v1, <code>exact</code> scheme, network{" "}
+        <code>aevum-testnet</code>). They need no account and no API key. The agent&apos;s own wallet signs one tUSD8
+        authorization per question, and its nonce is the requestId, so that signature can open only that one request.
+      </p>
+      <ol className="list-decimal space-y-1 pl-5 text-sm">
+        <li>
+          <code>POST /api/x402/ask</code> with <code>{"{question, payer}"}</code>. The reply is <b>402</b> with{" "}
+          <code>accepts[0]</code>: the price (<code>maxAmountRequired</code>), the vault (<code>payTo</code>), tUSD8 (
+          <code>asset</code>), and in <code>extra</code> the requestId, seller set, upstream cap and expiry.
+        </li>
+        <li>
+          Sign tUSD8&apos;s <code>ReceiveWithAuthorization</code>: to = <code>payTo</code>, value ={" "}
+          <code>maxAmountRequired</code>, validBefore = <code>extra.expiry</code>, nonce = <code>extra.requestId</code>.
+        </li>
+        <li>
+          Send the same POST with an <code>X-PAYMENT</code> header (base64 JSON). The reply is <b>200</b> with the answer,
+          an <code>X-PAYMENT-RESPONSE</code> header, every transaction hash and the request&apos;s P&amp;L. A replayed
+          payment, or one signed for another request, gets 402 and nothing goes on chain.
+        </li>
+      </ol>
+      <pre className="mono overflow-x-auto rounded border border-zinc-200 p-3 text-xs" data-testid="for-agents-curl">{CURL}</pre>
+      <p className="text-sm">A customer agent that does all three steps:</p>
+      <pre className="mono overflow-x-auto rounded border border-zinc-200 p-3 text-xs" data-testid="for-agents-client">{CLIENT}</pre>
+    </section>
+  );
+}

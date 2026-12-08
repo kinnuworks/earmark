@@ -7,7 +7,6 @@ import {
   hashDomain,
   http,
   keccak256,
-  nonceManager,
   parseAbi,
   type Address,
   type Hex,
@@ -77,7 +76,7 @@ export function clients(): Clients {
   });
   const transport = http(rpc, { timeout: 30_000 });
   const pub = createPublicClient({ chain, transport }) as PublicClient;
-  const relayerAccount = privateKeyToAccount(env.relayerKey(), { nonceManager });
+  const relayerAccount = privateKeyToAccount(env.relayerKey());
   const main: Vault = {
     name: "main",
     address: vault,

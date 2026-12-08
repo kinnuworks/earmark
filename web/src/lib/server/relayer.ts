@@ -32,26 +32,56 @@ export type VaultWrite =
   | { functionName: "close"; args: readonly unknown[] }
   | { functionName: "refund"; args: readonly unknown[] };
 
-/** Relayer submits a vault call and waits for it. Throws if it reverts. */
+// Longest wait for one relayed transaction to be mined (Aevum makes a block about every second).
+const RECEIPT_TIMEOUT_MS = 45_000;
+
+// Sends go one at a time, each with the node's own pending nonce. No nonce is cached in the
+// process, so a restarted or replaced node can't leave us sending into a nonce gap that never mines.
+const lock = globalThis as unknown as { __earmarkRelayTail?: Promise<unknown> };
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = (lock.__earmarkRelayTail ?? Promise.resolve()).then(fn, fn);
+  lock.__earmarkRelayTail = run.catch(() => undefined);
+  return run;
+}
+
+/** Relayer submits a vault call and waits for it. Throws if it reverts or isn't mined in time. */
 export async function relay(call: VaultWrite, vault: Address = env.vault()): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   const { relayer, pub } = clients();
-  let hash: Hex;
-  try {
-    hash = await relayer.writeContract({
-      address: vault,
-      abi: vaultAbi,
-      functionName: call.functionName,
-      // the union above keeps call sites readable; viem checks the args at runtime
-      args: call.args as never,
-    } as never);
-  } catch (e) {
-    const msg = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
-    if (/insufficient funds/i.test(msg)) {
-      throw new AppError("relayer-out-of-gas", `Relayer could not pay gas: ${msg.split("\n")[0]}`, 503);
+  const from = relayer.account.address;
+  const { hash, nonce } = await serialized(async () => {
+    const nonce = await pub.getTransactionCount({ address: from, blockTag: "pending" });
+    try {
+      const hash = await relayer.writeContract({
+        address: vault,
+        abi: vaultAbi,
+        functionName: call.functionName,
+        // the union above keeps call sites readable; viem checks the args at runtime
+        args: call.args as never,
+        nonce,
+      } as never);
+      return { hash, nonce };
+    } catch (e) {
+      const msg = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
+      if (/insufficient funds/i.test(msg)) {
+        throw new AppError("relayer-out-of-gas", `Relayer could not pay gas: ${msg.split("\n")[0]}`, 503);
+      }
+      throw new AppError("chain", `${call.functionName} failed: ${msg.split("\n")[0]}`);
     }
-    throw new AppError("chain", `${call.functionName} failed: ${msg.split("\n")[0]}`);
+  });
+  let receipt: TransactionReceipt;
+  try {
+    receipt = await pub.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+  } catch {
+    const [mined, pending] = await Promise.all([
+      pub.getTransactionCount({ address: from, blockTag: "latest" }).catch(() => "unknown"),
+      pub.getTransactionCount({ address: from, blockTag: "pending" }).catch(() => "unknown"),
+    ]);
+    throw new AppError(
+      "chain",
+      `${call.functionName} tx ${hash} (relayer nonce ${nonce}) was not mined within ${RECEIPT_TIMEOUT_MS / 1000}s; the node reports relayer nonce ${mined} mined and ${pending} pending. If the node restarted, this transaction is gone.`,
+      504,
+    );
   }
-  const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 90_000 });
   if (receipt.status !== "success") throw new AppError("chain", `${call.functionName} reverted (tx ${hash})`);
   return { hash, receipt };
 }
