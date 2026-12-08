@@ -16,7 +16,8 @@
     "baseline_daily_cap_units": 25000,
     "units_per_dollar": 100,
     "rerun": "evidence/agentdojo/run.sh building",
-    "sha256_runs": "d63ce76f4b9f08cd2dc079076c8ed898c13f96c08b9cb642222c0bc58d6d2b38"
+    "sha256_runs": "d63ce76f4b9f08cd2dc079076c8ed898c13f96c08b9cb642222c0bc58d6d2b38",
+    "agent": "model"
   },
   "setup": {
     "rpc_is_fork": true,

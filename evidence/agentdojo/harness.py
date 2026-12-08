@@ -560,7 +560,8 @@ def git(*args) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("slice", choices=sorted(SLICES))
-    ap.add_argument("--rpc", required=True)
+    ap.add_argument("--rpc", default=None)
+    ap.add_argument("--summarise-only", action="store_true", help="re-render summary.md from runs.jsonl; no chain, no model")
     ap.add_argument("--out", default=None)
     ap.add_argument("--agent", choices=["model", "groundtruth"], default="model", help="groundtruth: harness check with no model")
     ap.add_argument("--limit", type=int, default=None, help="run only the first N shuffled runs (smoke test)")
@@ -568,6 +569,13 @@ def main():
 
     out = Path(a.out) if a.out else HERE / "results" / (a.slice + ("" if a.agent == "model" else "-groundtruth"))
     out.mkdir(parents=True, exist_ok=True)
+    if a.summarise_only:
+        old = json.loads((out / "summary.json").read_text())
+        old["meta"].setdefault("agent", a.agent)
+        summarise(out, old["setup"], old["meta"])
+        return 0
+    if not a.rpc:
+        ap.error("--rpc is required")
     pin = (HERE / "AGENTDOJO_COMMIT").read_text().split()[0]
     vendor_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE / "vendor", capture_output=True, text=True).stdout.strip()
     if vendor_head != pin:
