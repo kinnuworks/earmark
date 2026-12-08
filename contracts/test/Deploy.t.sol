@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {Deploy} from "../script/Deploy.s.sol";
+import {RequestVault, IERC3009Token} from "../src/RequestVault.sol";
+
+/// Runs the deploy script's logic on the fork (no broadcast to any live chain).
+contract DeployScriptTest is Test {
+    function setUp() public {
+        if (block.chainid != 44005) {
+            vm.createSelectFork(vm.envOr("AEVUM_FORK_URL", string("http://127.0.0.1:8611")));
+        }
+    }
+
+    function test_deployScript_readsEnvAndListsSellers() public {
+        address owner = makeAddr("owner");
+        address agent = makeAddr("agent");
+        address treasury = makeAddr("treasury");
+        address s1 = makeAddr("s1");
+        address s2 = makeAddr("s2");
+        vm.setEnv("OWNER", vm.toString(owner));
+        vm.setEnv("AGENT", vm.toString(agent));
+        vm.setEnv("TREASURY", vm.toString(treasury));
+        vm.setEnv("SELLERS", string.concat(vm.toString(s1), ",", vm.toString(s2)));
+        vm.setEnv("SELLER_PRICES", "5000,1200");
+        vm.setEnv("PRICE_DELAY_BLOCKS", "300");
+
+        RequestVault v = new Deploy().run();
+
+        assertEq(address(v.token()), 0x456569838f1d43009A91ebA4263147Afd7233483);
+        assertEq(v.owner(), owner);
+        assertEq(v.agent(), agent);
+        assertEq(v.treasury(), treasury);
+        assertEq(v.priceDelayBlocks(), 300);
+        assertEq(v.effectivePrice(s1), 5000);
+        assertEq(v.effectivePrice(s2), 1200);
+        assertTrue(v.getSeller(s1).active);
+    }
+
+    /// Both vaults, each with its own agent, sellers and funded customer (no env, so tests can run in parallel).
+    function test_deploy_mainAndDemoVaults_separateAgentsSellersAndFunds() public {
+        address holder = 0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05;
+        IERC3009Token token = IERC3009Token(0x456569838f1d43009A91ebA4263147Afd7233483);
+        address funder = tx.origin; // the broadcaster in a test
+        vm.prank(holder);
+        token.transfer(funder, 3_000_000);
+
+        Deploy.VaultConfig memory main;
+        main.agent = makeAddr("agent");
+        main.sellers = new address[](2);
+        main.sellers[0] = makeAddr("m1");
+        main.sellers[1] = makeAddr("m2");
+        main.prices = new uint256[](2);
+        main.prices[0] = 5000;
+        main.prices[1] = 1000;
+        main.customer = makeAddr("customer");
+        main.funding = 2_000_000;
+
+        Deploy.VaultConfig memory demo;
+        demo.agent = makeAddr("demoAgent");
+        demo.sellers = new address[](2);
+        demo.sellers[0] = makeAddr("d1");
+        demo.sellers[1] = makeAddr("d2");
+        demo.prices = main.prices;
+        demo.customer = makeAddr("demoCustomer");
+        demo.funding = 1_000_000;
+
+        uint256 mainBefore = token.balanceOf(main.customer);
+        uint256 demoBefore = token.balanceOf(demo.customer);
+        (RequestVault v, RequestVault d) = new Deploy().deploy(address(token), makeAddr("owner"), makeAddr("treasury"), 300, main, demo);
+
+        assertTrue(address(d) != address(0) && address(d) != address(v));
+        assertEq(v.agent(), main.agent);
+        assertEq(d.agent(), demo.agent);
+        assertEq(v.effectivePrice(main.sellers[0]), 5000);
+        assertEq(d.effectivePrice(demo.sellers[0]), 5000);
+        // a demo seller is not listed on the main vault, and the other way round
+        assertEq(v.effectivePrice(demo.sellers[0]), 0);
+        assertEq(d.effectivePrice(main.sellers[0]), 0);
+        assertEq(token.balanceOf(main.customer) - mainBefore, 2_000_000);
+        assertEq(token.balanceOf(demo.customer) - demoBefore, 1_000_000);
+    }
+
+    function test_deploy_refusesDemoVaultSharingTheMainAgent() public {
+        Deploy.VaultConfig memory main;
+        main.agent = makeAddr("agent");
+        Deploy.VaultConfig memory demo;
+        demo.agent = main.agent;
+        Deploy d = new Deploy();
+        vm.expectRevert(bytes("DEMO_AGENT must differ from AGENT"));
+        d.deploy(0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), makeAddr("treasury"), 300, main, demo);
+    }
+}
