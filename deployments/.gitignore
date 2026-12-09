@@ -1,0 +1,3 @@
+# never committed: testnet keys made by scripts/deploy-live.sh, and its dry runs
+.secrets/
+.dry-run/

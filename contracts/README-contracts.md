@@ -114,6 +114,8 @@ forge test --fork-url http://127.0.0.1:8611 --gas-report
 
 ## Deploy
 
+To deploy all three vaults to Aevum testnet with keys, funding, explorer verification and the web env, use `./scripts/deploy-live.sh`. To re-check the results from the public RPC, use `node evidence/verify.mjs`. Both are described in `../DEPLOY.md`. The commands below run the script by hand.
+
 ```sh
 OWNER=0x... AGENT=0x... TREASURY=0x... SELLERS=0xA,0xB SELLER_PRICES=5000,1200 \
   forge script script/Deploy.s.sol --fork-url http://127.0.0.1:8611     # dry run on the fork
