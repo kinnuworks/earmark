@@ -10,7 +10,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { generatePrivateKey } from "viem/accounts";
-import type { Quote, SellerInfo, TimelineEvent, UiState } from "../types";
+import type { Quote, SellerInfo, SellerName, TimelineEvent, UiState, UpstreamEvent } from "../types";
 import {
   assertTokenDomain,
   chargeTypes,
@@ -24,6 +24,7 @@ import {
   receiveWithAuthorizationTypes,
   refundTypes,
   remainingBudget,
+  researchVault,
   sortAddresses,
   tokenBalance,
   tokenDomain,
@@ -35,7 +36,8 @@ import { env } from "./env";
 import { AppError, toAppError } from "./errors";
 import { assertRelayerGas, relay, vaultEvents } from "./relayer";
 import { signSellerCall } from "./sellerAuth";
-import type { SellerResponse } from "./sellers";
+import { SELLER_TIMEOUT_MS, type SellerResponse } from "./sellers";
+import { parseWorkOrder, type WorkOrder } from "./workOrder";
 
 export const PRICE = 20_000n; // 0.02 tUSD8 per question
 export const MAX_UPSTREAM = 12_000n; // at most 0.012 tUSD8 of it may go to sellers
@@ -49,13 +51,22 @@ type StoredQuote = { quote: Quote; created: number };
 const g = globalThis as unknown as { __earmarkQuotes?: Map<string, StoredQuote> };
 const quotes = (g.__earmarkQuotes ??= new Map());
 
+const SELLER_LABELS: Record<SellerName, string> = {
+  model: "Model seller (claude-haiku-4-5, priced from real token usage)",
+  data: "Data seller (Wikipedia summaries, Frankfurter FX rates)",
+  research: "Earmark research desk (another Earmark app with its own vault; buys from the model seller)",
+};
+
 export async function sellerInfos(v: Vault = clients().main): Promise<SellerInfo[]> {
-  const { modelSeller, dataSeller } = v;
-  const [mp, dp] = await Promise.all([effectivePrice(modelSeller.address, v.address), effectivePrice(dataSeller.address, v.address)]);
-  const list: SellerInfo[] = [
-    { name: "model", label: "Model seller (claude-haiku-4-5, priced from real token usage)", address: modelSeller.address, listPrice: mp.toString() },
-    { name: "data", label: "Data seller (Wikipedia summaries, Frankfurter FX rates)", address: dataSeller.address, listPrice: dp.toString() },
-  ];
+  const named: [SellerName, Address][] = [["model", v.modelSeller.address]];
+  if (v.dataSeller) named.push(["data", v.dataSeller.address]);
+  if (v.researchSeller) named.push(["research", v.researchSeller.address]);
+  const prices = await Promise.all(named.map(([, a]) => effectivePrice(a, v.address)));
+  const list: SellerInfo[] = named.map(([name, address], i) => {
+    // a seller the vault doesn't list would make every charge to it fail; say so now
+    if (prices[i] === 0n) throw new AppError("config", `The ${name} seller ${address} is not listed on vault ${v.address}`);
+    return { name, label: SELLER_LABELS[name], address, listPrice: prices[i].toString() };
+  });
   const order = sortAddresses(list.map((s) => s.address as Address));
   return order.map((a) => list.find((s) => s.address === a)!);
 }
@@ -225,15 +236,41 @@ export class RequestSession {
     });
   }
 
-  sellerAddress(name: "model" | "data"): Address {
+  sellerAddress(name: SellerName): Address {
     return this.quote.sellers.find((s) => s.name === name)!.address as Address;
+  }
+
+  listPrice(name: SellerName): bigint {
+    return BigInt(this.quote.sellers.find((s) => s.name === name)!.listPrice);
+  }
+
+  /** Calls one of our seller services with a time bound. Never throws for a seller's own failure. */
+  async callSeller(path: string, payload: Record<string, unknown>, timeoutMs: number): Promise<{ ok: true; json: SellerResponse & Record<string, unknown> } | { ok: false; reason: string; code?: string }> {
+    if (this.v.name === "demo") throw new AppError("config", "Seller services don't serve the demo vault");
+    const body = JSON.stringify(this.v.name === "main" ? payload : { ...payload, vault: this.v.address });
+    let res: Response;
+    try {
+      res = await fetch(`${this.origin}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...signSellerCall(body) },
+        body,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      const name = (e as Error).name;
+      if (name === "TimeoutError" || name === "AbortError") return { ok: false, reason: `seller timed out after ${timeoutMs / 1000} s; not paid` };
+      return { ok: false, reason: `seller unreachable: ${(e as Error).message.slice(0, 200)}; not paid` };
+    }
+    const json = (await res.json().catch(() => ({}))) as SellerResponse & { error?: string; code?: string };
+    if (!res.ok) return { ok: false, reason: `${json.error ?? `seller answered ${res.status}`}; not paid`, code: json.code };
+    return { ok: true, json: json as SellerResponse & Record<string, unknown> };
   }
 
   /** Buy one response from a seller service, then pay it through the vault. */
   async buy(name: "model" | "data", payload: Record<string, unknown>, label: string, detail?: string): Promise<PurchaseResult> {
     const index = ++this.purchases;
     const seller = this.sellerAddress(name);
-    const listPrice = BigInt(this.quote.sellers.find((s) => s.name === name)!.listPrice);
+    const listPrice = this.listPrice(name);
     const left = await remainingBudget(this.id, this.v.address);
     if (left < listPrice) {
       const reason = `budget left ${left} is below this seller's max ${listPrice}; agent did not buy`;
@@ -241,22 +278,19 @@ export class RequestSession {
       return { outcome: "skipped", amount: 0n, reason };
     }
     const chargeNonce = ++this.nonce;
-    if (this.v.name !== "main") throw new AppError("config", "Seller services only serve the main vault");
-    const body = JSON.stringify({ requestId: this.id, chargeNonce, sellers: this.sellerSet, ...payload });
-    const res = await fetch(`${this.origin}/api/sellers/${name}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...signSellerCall(body) },
-      body,
-      signal: AbortSignal.timeout(60_000),
-    });
-    const json = (await res.json().catch(() => ({}))) as SellerResponse & { error?: string; code?: string };
-    if (!res.ok) {
-      const reason = json.error ?? `seller answered ${res.status}`;
-      this.emit({ type: "purchase", index, seller: name, sellerAddress: seller, label, detail, amount: "0", outcome: "failed", reason });
-      if (json.code === "model-cap") throw new AppError("model-cap", reason, 503);
+    const failed = (reason: string): PurchaseResult => {
+      this.emit({ type: "purchase", index, seller: name, sellerAddress: seller, label, detail, amount: "0", outcome: "failed", reason, chargeNonce });
       return { outcome: "failed", amount: 0n, reason };
+    };
+    const call = await this.callSeller(`/api/sellers/${name}`, { requestId: this.id, chargeNonce, sellers: this.sellerSet, ...payload }, SELLER_TIMEOUT_MS[name]);
+    if (!call.ok) {
+      const r = failed(call.reason);
+      if (call.code === "model-cap") throw new AppError("model-cap", call.reason, 503);
+      return r;
     }
-    await this.checkReceipt(json, seller, BigInt(chargeNonce));
+    const json = call.json;
+    const bad = await this.receiptProblem(json, seller, BigInt(chargeNonce));
+    if (bad) return failed(`receipt does not verify (${bad}); not paid`);
     const r = await this.charge(seller, BigInt(json.amount), json.responseHash, BigInt(chargeNonce), json.signature);
     const after = await remainingBudget(this.id, this.v.address);
     this.emit({
@@ -277,17 +311,111 @@ export class RequestSession {
     return { ...r, body: r.outcome === "charged" ? JSON.parse(json.response) : undefined };
   }
 
-  async checkReceipt(r: SellerResponse, seller: Address, chargeNonce: bigint) {
-    if (keccak256(toBytes(r.response)) !== r.responseHash) throw new AppError("seller-failed", "Seller's response does not match its hash");
-    const ok = await verifyTypedData({
-      address: seller,
-      domain: vaultDomain(this.v.address),
-      types: receiptTypes,
-      primaryType: "Receipt",
-      message: { requestId: this.id, amount: BigInt(r.amount), responseHash: r.responseHash, chargeNonce },
-      signature: r.signature,
+  /**
+   * Buy a researched answer from the research desk, another Earmark app. The desk quotes a work order
+   * (the request its payment will open on its own vault, with a smaller budget); the agent checks it,
+   * pays it from this request, and the desk then opens, spends and settles that request.
+   */
+  async buyResearch(question: string): Promise<PurchaseResult & { answer?: string; upstream?: UpstreamEvent }> {
+    const index = ++this.purchases;
+    const seller = this.sellerAddress("research");
+    const listPrice = this.listPrice("research");
+    const label = "Research desk: a researched answer";
+    const left = await remainingBudget(this.id, this.v.address);
+    if (left < listPrice) {
+      const reason = `budget left ${left} is below the desk's price ${listPrice}; agent did not buy`;
+      this.emit({ type: "purchase", index, seller: "research", sellerAddress: seller, label, amount: "0", outcome: "skipped", reason, remainingBudget: left.toString() });
+      return { outcome: "skipped", amount: 0n, reason };
+    }
+    const chargeNonce = ++this.nonce;
+    const failed = (reason: string): PurchaseResult => {
+      this.emit({ type: "purchase", index, seller: "research", sellerAddress: seller, label, amount: "0", outcome: "failed", reason, chargeNonce });
+      return { outcome: "failed", amount: 0n, reason };
+    };
+    const call = await this.callSeller("/api/research/quote", { requestId: this.id, chargeNonce, sellers: this.sellerSet, question }, SELLER_TIMEOUT_MS.research);
+    if (!call.ok) return failed(call.reason);
+    const json = call.json;
+    const bad = await this.receiptProblem(json, seller, BigInt(chargeNonce));
+    if (bad) return failed(`receipt does not verify (${bad}); not paid`);
+    let wo: WorkOrder;
+    try {
+      wo = parseWorkOrder(json.response);
+      this.checkWorkOrder(wo, seller, BigInt(json.amount), chargeNonce);
+    } catch (e) {
+      return failed(`work order rejected (${toAppError(e).message}); not paid`);
+    }
+    const r = await this.charge(seller, BigInt(json.amount), json.responseHash, BigInt(chargeNonce), json.signature);
+    const after = await remainingBudget(this.id, this.v.address);
+    this.emit({
+      type: "purchase",
+      index,
+      seller: "research",
+      sellerAddress: seller,
+      label,
+      detail: `pays for request ${wo.requestId.slice(0, 10)}… on the desk's vault, which may spend at most ${wo.maxUpstream} units on its own sellers`,
+      amount: json.amount,
+      outcome: r.outcome,
+      reason: r.reason,
+      txHash: r.txHash,
+      responseHash: json.responseHash,
+      chargeNonce,
+      remainingBudget: after.toString(),
     });
-    if (!ok) throw new AppError("seller-failed", "Seller's receipt signature is invalid");
+    if (r.outcome !== "charged") return r;
+
+    // paid: the desk now opens its own request with exactly that payment
+    const done = await this.callSeller("/api/research/fulfil", { workOrder: json.response, chargeTx: r.txHash }, SELLER_TIMEOUT_MS.researchFulfil);
+    if (!done.ok) {
+      const reason = `the desk was paid but did not deliver: ${done.reason.replace(/; not paid$/, "")}`;
+      this.emit({ type: "status", state: "working", message: reason });
+      return { ...r, reason };
+    }
+    const upstream = done.json.upstream as unknown as UpstreamEvent;
+    this.emit(upstream);
+    return { ...r, answer: upstream.answer, upstream, reason: upstream.answer ? undefined : upstream.error ?? "the desk returned no answer" };
+  }
+
+  /** The desk's work order must be for this request and this charge, on its own vault, with a smaller budget. */
+  checkWorkOrder(wo: WorkOrder, seller: Address, amount: bigint, chargeNonce: number) {
+    const rv = researchVault();
+    const problems: string[] = [];
+    if (wo.forRequest !== this.id) problems.push("it is for another request");
+    if (wo.chargeNonce !== chargeNonce) problems.push("it is for another charge");
+    if (wo.vault.toLowerCase() !== rv.address.toLowerCase()) problems.push("it opens a request on an unknown vault");
+    if (wo.customer.toLowerCase() !== seller.toLowerCase()) problems.push("its customer is not the desk's seller address");
+    if (BigInt(wo.price) !== amount) problems.push("its price is not the amount charged");
+    if (BigInt(wo.maxUpstream) > amount) problems.push("its budget is above what it is paid");
+    if (BigInt(wo.maxUpstream) >= BigInt(this.quote.maxUpstream)) problems.push("its budget is not narrower than this request's");
+    if (wo.salt !== this.id) problems.push("its salt does not name this request");
+    const id = computeRequestId(
+      { customer: wo.customer, promptHash: wo.promptHash, sellers: wo.sellers, price: BigInt(wo.price), maxUpstream: BigInt(wo.maxUpstream), expiry: BigInt(wo.expiry), salt: wo.salt },
+      rv.address,
+    );
+    if (id !== wo.requestId) problems.push("its request id does not match its terms");
+    if (problems.length) throw new AppError("seller-failed", problems.join("; "));
+  }
+
+  /** Why a seller's receipt can't be used, or null when it verifies. */
+  async receiptProblem(r: SellerResponse, seller: Address, chargeNonce: bigint): Promise<string | null> {
+    try {
+      if (keccak256(toBytes(r.response)) !== r.responseHash) return "response does not match its hash";
+      const ok = await verifyTypedData({
+        address: seller,
+        domain: vaultDomain(this.v.address),
+        types: receiptTypes,
+        primaryType: "Receipt",
+        message: { requestId: this.id, amount: BigInt(r.amount), responseHash: r.responseHash, chargeNonce },
+        signature: r.signature,
+      });
+      return ok ? null : "signature is not the seller's";
+    } catch (e) {
+      return `malformed receipt: ${(e as Error).message.slice(0, 120)}`;
+    }
+  }
+
+  async checkReceipt(r: SellerResponse, seller: Address, chargeNonce: bigint) {
+    const bad = await this.receiptProblem(r, seller, chargeNonce);
+    if (bad) throw new AppError("seller-failed", `Seller's receipt does not verify: ${bad}`);
   }
 
   /** Agent signs a Charge; relayer submits tryCharge so a refusal is recorded on chain. */
@@ -415,6 +543,19 @@ export const DATA_TOOLS: Anthropic.Tool[] = [
   },
 ];
 
+export const RESEARCH_TOOL: Anthropic.Tool = {
+  name: "ask_research_desk",
+  description:
+    "Buy a short researched answer from the Earmark research desk, another paid app. Costs the desk's price from this question's budget. Use it at most once, only when an explanation needs more than one quick fact.",
+  input_schema: {
+    type: "object",
+    properties: { question: { type: "string", description: "The question for the desk, self-contained" } },
+    required: ["question"],
+  },
+};
+
+export type AskRoute = "auto" | "research";
+
 const ASK_SYSTEM =
   "You answer one customer question. Each model call and each data lookup is paid from the customer's budget for this question, so look up data only when a current or specific fact would make the answer better, and at most twice. Answer in under 120 words, plainly, and say where a fact came from.";
 
@@ -439,8 +580,8 @@ export function textOf(content: Anthropic.ContentBlock[]): string {
     .trim();
 }
 
-/** Runs one paid request end to end and streams every step. */
-export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?: CustomerPayment): Promise<void> {
+/** Runs one paid request end to end and streams every step. route "research" makes the agent use the research desk. */
+export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?: CustomerPayment, route: AskRoute = "auto"): Promise<void> {
   const s = new RequestSession(quote, origin, emit, clients().main, payment);
   let final: UiState = "error";
   let opened = false;
@@ -451,8 +592,14 @@ export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?:
     emit({ type: "status", state: "working", message: "Budget open. Agent is buying what it needs." });
 
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: quote.question }];
-    // planner turn: may call data tools
-    const plan = await s.buy("model", { system: ASK_SYSTEM, messages, tools: DATA_TOOLS, max_tokens: 400 }, "Model call 1: plan and draft", "planner, tools offered");
+    const tools = [...DATA_TOOLS, RESEARCH_TOOL];
+    // planner turn: may call data tools or the research desk (made to, on the research route)
+    const plan = await s.buy(
+      "model",
+      { system: ASK_SYSTEM, messages, tools, ...(route === "research" ? { tool_choice: { type: "tool", name: RESEARCH_TOOL.name } } : {}), max_tokens: 400 },
+      "Model call 1: plan and draft",
+      route === "research" ? "planner, told to use the research desk" : "planner, tools offered",
+    );
     if (plan.outcome !== "charged") return void (final = await giveUp(s, plan, emit));
     const planBody = plan.body as ModelBody;
     const toolUses = planBody.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
@@ -461,7 +608,27 @@ export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?:
     if (toolUses.length) {
       messages.push({ role: "assistant", content: planBody.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
+      let researched = false;
       for (const [i, t] of toolUses.entries()) {
+        if (t.name === RESEARCH_TOOL.name) {
+          const q = String((t.input as { question?: unknown }).question ?? quote.question).slice(0, 2000);
+          if (researched) {
+            results.push({ type: "tool_result", tool_use_id: t.id, is_error: true, content: "Not bought: the research desk is used at most once per question." });
+            continue;
+          }
+          researched = true;
+          const r = await s.buyResearch(q);
+          if (r.outcome === "charged" && !r.answer) {
+            // paid the desk, but no answer came back: stop here and refund what's left
+            return void (final = await giveUp(s, { ...r, outcome: "failed" }, emit));
+          }
+          results.push(
+            r.answer
+              ? { type: "tool_result", tool_use_id: t.id, content: r.answer.slice(0, 4000) }
+              : { type: "tool_result", tool_use_id: t.id, is_error: true, content: `Not bought: ${r.reason}` },
+          );
+          continue;
+        }
         const mapped = i < 2 ? toolToDataPayload(t.name, t.input as Record<string, unknown>) : null;
         if (!mapped) {
           results.push({ type: "tool_result", tool_use_id: t.id, is_error: true, content: "Not bought: limit of two lookups per question, or unknown tool." });
@@ -477,7 +644,7 @@ export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?:
       messages.push({ role: "user", content: results });
       const fin = await s.buy(
         "model",
-        { system: ASK_SYSTEM, messages, tools: DATA_TOOLS, tool_choice: { type: "none" }, max_tokens: 400 },
+        { system: ASK_SYSTEM, messages, tools, tool_choice: { type: "none" }, max_tokens: 400 },
         "Model call 2: final answer",
         "tools off",
       );
@@ -509,18 +676,18 @@ export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?:
   }
 }
 
-/** A purchase didn't go through: refund what's left to the customer. */
+/** A purchase didn't go through: refund what's left to the customer on chain. */
 async function giveUp(s: RequestSession, r: PurchaseResult, emit: Emit): Promise<UiState> {
   emit({
     type: "status",
-    state: r.outcome === "refused" ? "refused" : "error",
+    state: r.outcome === "refused" ? "refused" : "working",
     message:
       r.outcome === "refused"
         ? `The vault refused a purchase (${r.reason}). No answer; the unspent budget goes back to the customer.`
-        : `A purchase failed (${r.reason}). No answer; the unspent budget goes back to the customer.`,
+        : `A seller failed (${r.reason}). It was not paid. No answer, so the agent refunds the unspent budget to the customer on chain.`,
   });
   await s.refund();
-  return r.outcome === "refused" ? "refused" : "error";
+  return r.outcome === "refused" ? "refused" : "refunded";
 }
 
 export function attackerKey(): Hex {

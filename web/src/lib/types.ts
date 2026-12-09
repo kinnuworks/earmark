@@ -7,6 +7,7 @@ export type UiState =
   | "working"
   | "answered"
   | "refused"
+  | "refunded"
   | "error"
   | "relayer-out-of-gas";
 
@@ -17,6 +18,7 @@ export const UI_STATES: UiState[] = [
   "working",
   "answered",
   "refused",
+  "refunded",
   "error",
   "relayer-out-of-gas",
 ];
@@ -42,8 +44,10 @@ export interface NetworkInfo {
   token: string;
 }
 
+export type SellerName = "model" | "data" | "research";
+
 export interface SellerInfo {
-  name: "model" | "data";
+  name: SellerName;
   label: string;
   address: string;
   listPrice: string;
@@ -81,7 +85,7 @@ export type TimelineEvent =
   | {
       type: "purchase";
       index: number;
-      seller: "model" | "data" | "attacker";
+      seller: SellerName | "attacker";
       sellerAddress: string;
       label: string;
       detail?: string;
@@ -94,6 +98,7 @@ export type TimelineEvent =
       remainingBudget?: string;
     }
   | { type: "answer"; text: string }
+  | UpstreamEvent
   | {
       type: "close";
       kind: "closed" | "refunded";
@@ -106,6 +111,26 @@ export type TimelineEvent =
     }
   | { type: "error"; code: ErrorCode; message: string; detail?: Record<string, string> }
   | { type: "done"; requestId?: string; ledgerUrl?: string; final: UiState };
+
+/** A request the main app's payment opened on the research desk's own vault, and how it ended. */
+export interface UpstreamEvent {
+  type: "upstream";
+  app: string;
+  vault: string;
+  requestId: string;
+  customer: string; // the desk's seller address, paid by the main vault
+  price: string; // = the main vault's charge to the desk
+  maxUpstream: string;
+  fundedByTx: string; // the main vault's Charged tx that paid the desk
+  openTx?: string;
+  charges: { label: string; seller: string; amount: string; outcome: PurchaseOutcome; reason?: string; txHash?: string }[];
+  settle?: { kind: "closed" | "refunded"; txHash: string; revenue: string; upstream: string; margin: string };
+  forward?: { txHash: string; to: string; amount: string }; // the desk returning a refund to the main app's customer
+  status: "Closed" | "Refunded" | "Open" | "Not opened";
+  answer?: string;
+  error?: string;
+  ledgerUrl?: string;
+}
 
 export interface AttackAttempt {
   id: string;
@@ -148,6 +173,7 @@ export type AttackEvent =
 export interface LedgerEntry {
   event: string;
   block: number;
+  time?: number; // unix seconds of the block
   txHash: string;
   seller?: string;
   amount?: string;
@@ -158,8 +184,25 @@ export interface LedgerEntry {
   margin?: string;
 }
 
+/** Another request linked to this one on chain (the research desk's request, or the one that paid for it). */
+export interface LinkedRequest {
+  app: string;
+  vault: string;
+  requestId: string;
+  chargeTx: string; // the main vault's Charged tx that paid the desk
+  chargeAmount: string;
+  block: number; // where to start reading its ledger
+  status?: "None" | "Open" | "Closed" | "Refunded";
+  price?: string;
+  maxUpstream?: string;
+  spent?: string;
+  forward?: { txHash: string; amount: string }; // the desk returned this to the main app's customer
+}
+
 export interface Ledger {
   requestId: string;
+  app: string;
+  vault: string;
   network: NetworkInfo;
   onchain: {
     customer: string;
@@ -170,6 +213,10 @@ export interface Ledger {
     status: "None" | "Open" | "Closed" | "Refunded";
   };
   entries: LedgerEntry[];
+  openedAt?: number; // unix seconds of the RequestOpened block
+  settledAt?: number; // unix seconds of the Closed or Refunded block
+  parent?: LinkedRequest;
+  children: LinkedRequest[];
   scannedFrom: number;
   scannedTo: number;
 }

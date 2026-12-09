@@ -15,6 +15,11 @@ import {RequestVault, IERC3009Token} from "../src/RequestVault.sol";
 ///   CUSTOMER, CUSTOMER_FUNDING   optional: send this many tUSD8 units to the main vault's customer
 ///   DEMO_AGENT                   optional: deploy the demo vault with this agent (its key gets published)
 ///   DEMO_SELLERS, DEMO_SELLER_PRICES, DEMO_CUSTOMER, DEMO_CUSTOMER_FUNDING   the same, for the demo vault
+///   RESEARCH_AGENT               optional: deploy the research desk's own vault with this agent
+///   RESEARCH_SELLERS, RESEARCH_SELLER_PRICES   the desk's own seller set (e.g. the model seller)
+///   RESEARCH_TREASURY            the desk's margin goes here
+///   RESEARCH_SELLER              the desk's seller address on the main vault (must be one of SELLERS).
+///                                It is also the customer of every request on the desk's vault.
 ///
 /// Dry run against a local fork:
 ///   forge script script/Deploy.s.sol --fork-url http://127.0.0.1:8611
@@ -29,7 +34,15 @@ contract Deploy is Script {
         uint256 funding;
     }
 
+    /// The research desk: a second app whose seller address sits in the main vault's seller set.
+    struct ResearchConfig {
+        VaultConfig vault; // customer and funding unused: its requests are paid by what the desk earns
+        address treasury;
+        address seller;
+    }
+
     RequestVault public demoVault;
+    RequestVault public researchVault;
 
     function run() external returns (RequestVault vault) {
         address token = vm.envOr("TOKEN", TUSD8);
@@ -50,14 +63,34 @@ contract Deploy is Script {
             customer: vm.envOr("DEMO_CUSTOMER", address(0)),
             funding: vm.envOr("DEMO_CUSTOMER_FUNDING", uint256(0))
         });
-        (vault, demoVault) = deploy(token, owner, treasury, delay, main, demo);
+        ResearchConfig memory research;
+        research.vault.agent = vm.envOr("RESEARCH_AGENT", address(0));
+        research.vault.sellers = vm.envOr("RESEARCH_SELLERS", ",", new address[](0));
+        research.vault.prices = vm.envOr("RESEARCH_SELLER_PRICES", ",", new uint256[](0));
+        research.treasury = vm.envOr("RESEARCH_TREASURY", address(0));
+        research.seller = vm.envOr("RESEARCH_SELLER", address(0));
+        (vault, demoVault, researchVault) = deploy(token, owner, treasury, delay, main, demo, research);
     }
 
-    /// demo.agent == address(0) skips the demo vault.
+    /// Main and demo vaults only.
     function deploy(address token, address owner, address treasury, uint256 delay, VaultConfig memory main, VaultConfig memory demo)
         public
         returns (RequestVault vault, RequestVault demoV)
     {
+        ResearchConfig memory none;
+        (vault, demoV,) = deploy(token, owner, treasury, delay, main, demo, none);
+    }
+
+    /// demo.agent == address(0) skips the demo vault; research.vault.agent == address(0) skips the research vault.
+    function deploy(
+        address token,
+        address owner,
+        address treasury,
+        uint256 delay,
+        VaultConfig memory main,
+        VaultConfig memory demo,
+        ResearchConfig memory research
+    ) public returns (RequestVault vault, RequestVault demoV, RequestVault researchV) {
         require(token.code.length != 0, "TOKEN has no code on this chain");
         _checkConfig(main);
         if (demo.agent != address(0)) {
@@ -71,12 +104,19 @@ contract Deploy is Script {
             require(demo.customer == address(0) || demo.customer != main.customer, "DEMO_CUSTOMER must differ from CUSTOMER");
         }
 
+        if (research.vault.agent != address(0)) _checkResearch(main, demo, research);
+
         vm.startBroadcast();
         vault = new RequestVault(IERC3009Token(token), owner, main.agent, treasury, delay, main.sellers, main.prices);
         if (main.funding > 0) require(IERC3009Token(token).transfer(main.customer, main.funding), "funding failed");
         if (demo.agent != address(0)) {
             demoV = new RequestVault(IERC3009Token(token), owner, demo.agent, treasury, delay, demo.sellers, demo.prices);
             if (demo.funding > 0) require(IERC3009Token(token).transfer(demo.customer, demo.funding), "demo funding failed");
+        }
+        if (research.vault.agent != address(0)) {
+            researchV = new RequestVault(
+                IERC3009Token(token), owner, research.vault.agent, research.treasury, delay, research.vault.sellers, research.vault.prices
+            );
         }
         vm.stopBroadcast();
 
@@ -96,6 +136,32 @@ contract Deploy is Script {
                 console2.log("demo seller", demo.sellers[i], demo.prices[i]);
             }
             if (demo.funding > 0) console2.log("demo customer funded", demo.customer, demo.funding);
+        }
+        if (address(researchV) != address(0)) {
+            console2.log("ResearchVault", address(researchV));
+            console2.log("research agent", research.vault.agent);
+            console2.log("research treasury", research.treasury);
+            console2.log("research seller on the main vault", research.seller);
+            for (uint256 i; i < research.vault.sellers.length; i++) {
+                console2.log("research vault seller", research.vault.sellers[i], research.vault.prices[i]);
+            }
+        }
+    }
+
+    function _checkResearch(VaultConfig memory main, VaultConfig memory demo, ResearchConfig memory research) internal pure {
+        _checkConfig(research.vault);
+        require(
+            research.vault.agent != main.agent && research.vault.agent != demo.agent,
+            "RESEARCH_AGENT must differ from AGENT and DEMO_AGENT"
+        );
+        require(research.treasury != address(0), "RESEARCH_TREASURY required");
+        bool listed;
+        for (uint256 j; j < main.sellers.length; j++) {
+            if (main.sellers[j] == research.seller) listed = true;
+        }
+        require(research.seller != address(0) && listed, "RESEARCH_SELLER must be one of SELLERS");
+        for (uint256 i; i < research.vault.sellers.length; i++) {
+            require(research.vault.sellers[i] != research.seller, "RESEARCH_SELLERS must not include RESEARCH_SELLER");
         }
     }
 

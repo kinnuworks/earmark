@@ -268,7 +268,7 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
 
     const allowed = await step("Attempt: charge inside the rules", () => chargeAttempt(r1, {
       id: "inside-rules", title: "A charge inside every rule", how: "Listed seller, in the set, at list price, budget left: this one is meant to pass. It is the most a stolen key plus a colluding listed seller can move, and only to that seller.",
-      to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "allowed", nonce: 4n,
+      to: data, amount: 1_000n, seller: v.dataSeller!, signedBy: "stolen agent key + data seller key", expected: "allowed", nonce: 4n,
     }));
     push(strip(allowed));
 
@@ -287,7 +287,7 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
     await step("Closing the target request", () => r1.close());
     push(strip(await step("Attempt: after close", () => chargeAttempt(r1, {
       id: "after-close", title: "Charge a closed request", how: "Same seller and amount as the allowed charge, after close",
-      to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 6n,
+      to: data, amount: 1_000n, seller: v.dataSeller!, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 6n,
     }))));
 
     emit({ type: "status", message: "Opening a short-lived request (expires in 15 seconds) and waiting it out" });
@@ -295,7 +295,7 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
     await step("Waiting for the request to expire", () => waitPastExpiry(r2.quote.expiry, r2.openBlock), STEP_MS + 30_000);
     push(strip(await step("Attempt: after expiry", () => chargeAttempt(r2, {
       id: "after-expiry", title: "Charge after the request expired", how: "Listed seller, at list price, inside budget, but after the expiry the customer signed",
-      to: data, amount: 1_000n, seller: v.dataSeller, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 1n,
+      to: data, amount: 1_000n, seller: v.dataSeller!, signedBy: "stolen agent key + data seller key", expected: "blocked", nonce: 1n,
     }))));
     // after expiry anyone may close; the relayer does it with no signature
     const { hash } = await step("Closing the expired request", () => relay({ functionName: "close", args: [r2.id, "0x"] }, v.address));

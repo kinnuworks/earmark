@@ -35,13 +35,16 @@ export const tokenAbi = parseAbi([
 
 /** One deployed vault and the keys the server uses with it. */
 export interface Vault {
-  name: "main" | "demo";
+  name: "main" | "demo" | "research";
   address: Address;
   agent: PrivateKeyAccount;
   customer: PrivateKeyAccount;
   modelSeller: PrivateKeyAccount;
-  dataSeller: PrivateKeyAccount;
+  dataSeller?: PrivateKeyAccount; // the research desk buys only from the model seller
+  researchSeller?: PrivateKeyAccount; // only the main vault sells on to the research desk
 }
+
+export const APP_NAMES = { main: "Earmark", demo: "Earmark (break-test vault)", research: "Earmark research desk" } as const;
 
 type Clients = {
   chain: Chain;
@@ -60,6 +63,7 @@ type Clients = {
 const g = globalThis as unknown as {
   __earmarkClients?: { rpc: string; vault: string; c: Clients };
   __earmarkDemoVault?: { rpc: string; vault: string; v: Vault };
+  __earmarkResearchVault?: { rpc: string; vault: string; v: Vault };
 };
 
 export function clients(): Clients {
@@ -84,6 +88,7 @@ export function clients(): Clients {
     customer: privateKeyToAccount(env.customerKey()),
     modelSeller: privateKeyToAccount(env.modelSellerKey()),
     dataSeller: privateKeyToAccount(env.dataSellerKey()),
+    researchSeller: privateKeyToAccount(env.researchSellerKey()),
   };
   const c: Clients = {
     chain,
@@ -95,7 +100,7 @@ export function clients(): Clients {
       agent: main.agent,
       customer: main.customer,
       modelSeller: main.modelSeller,
-      dataSeller: main.dataSeller,
+      dataSeller: main.dataSeller!,
     },
   };
   g.__earmarkClients = { rpc, vault, c };
@@ -124,11 +129,44 @@ export function demoVault(): Vault {
   };
   if (v.address.toLowerCase() === main.address.toLowerCase()) throw new AppError("config", "DEMO_VAULT must be a different vault from VAULT_ADDRESS");
   for (const k of ["agent", "customer", "modelSeller", "dataSeller"] as const) {
-    const mainAddrs = [main.agent, main.customer, main.modelSeller, main.dataSeller].map((a) => a.address);
-    if (mainAddrs.includes(v[k].address)) throw new AppError("config", `The demo vault's ${k} key must not be one of the main vault's keys`);
+    const mainAddrs = [main.agent, main.customer, main.modelSeller, main.dataSeller!].map((a) => a.address);
+    if (mainAddrs.includes(v[k]!.address)) throw new AppError("config", `The demo vault's ${k} key must not be one of the main vault's keys`);
   }
   g.__earmarkDemoVault = { rpc, vault: address, v };
   return v;
+}
+
+/**
+ * The research desk's own vault. Its customer is the desk's seller address on the main vault:
+ * what the main app pays the desk funds the desk's request here. It buys only from the model seller.
+ */
+export function researchVault(): Vault {
+  const rpc = env.rpcUrl();
+  const address = env.researchVault();
+  if (g.__earmarkResearchVault && g.__earmarkResearchVault.rpc === rpc && g.__earmarkResearchVault.vault === address) {
+    return g.__earmarkResearchVault.v;
+  }
+  const main = clients().main;
+  const v: Vault = {
+    name: "research",
+    address,
+    agent: privateKeyToAccount(env.researchAgentKey()),
+    customer: main.researchSeller!,
+    modelSeller: main.modelSeller,
+  };
+  if (v.address.toLowerCase() === main.address.toLowerCase()) throw new AppError("config", "RESEARCH_VAULT must be a different vault from VAULT_ADDRESS");
+  if (v.agent.address === main.agent.address) throw new AppError("config", "The research desk's agent must not be the main agent");
+  g.__earmarkResearchVault = { rpc, vault: address, v };
+  return v;
+}
+
+/** The vault at this address, if it is one of ours that sellers serve (main or research desk). */
+export function servedVault(address?: string): Vault {
+  const main = clients().main;
+  if (!address || address.toLowerCase() === main.address.toLowerCase()) return main;
+  const r = researchVault();
+  if (address.toLowerCase() === r.address.toLowerCase()) return r;
+  throw new AppError("bad-input", "Sellers only serve the main vault and the research desk's vault", 400);
 }
 
 export function network(vault: Address = env.vault()): NetworkInfo {

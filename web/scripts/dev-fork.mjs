@@ -2,8 +2,10 @@
 // Local dev on an anvil fork of Aevum testnet (chain 44005, real tUSD8 code).
 //
 //   node scripts/dev-fork.mjs          start anvil on :8611, deploy a fresh main
-//                                      RequestVault and a separate demo vault (the leaked-key test),
-//                                      fund each vault's customer, write .env.development.local
+//                                      RequestVault, a separate demo vault (the leaked-key test)
+//                                      and the research desk's vault (a second Earmark app sold
+//                                      as a seller on the main vault), fund each vault's customer,
+//                                      write .env.development.local
 //   node scripts/dev-fork.mjs --stop   stop the anvil this script started
 //
 // It refuses to start while anything holds :8611: another run's anvil is never reused, replaced
@@ -41,11 +43,14 @@ const CLIENT_FUNDING = 1_000_000n; // 1 tUSD8 for the outside x402 client (50 qu
 const DEMO_CUSTOMER_FUNDING = 1_000_000n; // 1 tUSD8 for the demo vault's customer (one steal-key run costs 0.02)
 const MODEL_SELLER_PRICE = 5_000n; // 0.005 tUSD8 max per model call
 const DATA_SELLER_PRICE = 1_000n; // 0.001 tUSD8 per data lookup
+const RESEARCH_DESK_PRICE = 4_000n; // the desk's price on the main vault; it funds the desk's own request
+const RESEARCH_MODEL_PRICE = 3_000n; // the model seller's price on the desk's vault
 
 // anvil's built-in dev accounts (public, fork only)
 const RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const OWNER_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const TREASURY = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+const RESEARCH_TREASURY = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"; // the desk's own margin
 
 const erc20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -189,7 +194,7 @@ function clientKey() {
   return k;
 }
 
-function deployVaults({ owner, main, demo }) {
+function deployVaults({ owner, main, demo, research }) {
   const out = execFileSync(
     "forge",
     ["script", "script/Deploy.s.sol", "--rpc-url", RPC, "--broadcast", "--private-key", OWNER_KEY],
@@ -210,6 +215,11 @@ function deployVaults({ owner, main, demo }) {
         DEMO_SELLER_PRICES: demo.prices.join(","),
         DEMO_CUSTOMER: demo.customer,
         DEMO_CUSTOMER_FUNDING: String(demo.funding),
+        RESEARCH_AGENT: research.agent,
+        RESEARCH_SELLERS: research.sellers.join(","),
+        RESEARCH_SELLER_PRICES: research.prices.join(","),
+        RESEARCH_TREASURY: research.treasury,
+        RESEARCH_SELLER: research.seller,
       },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -217,8 +227,9 @@ function deployVaults({ owner, main, demo }) {
   );
   const m = out.match(/(?:^|\s)RequestVault\s+(0x[0-9a-fA-F]{40})/);
   const d = out.match(/(?:^|\s)DemoVault\s+(0x[0-9a-fA-F]{40})/);
-  if (!m || !d) throw new Error(`could not find both vault addresses in forge output:\n${out.slice(-2000)}`);
-  return { vault: m[1], demoVault: d[1] };
+  const r = out.match(/(?:^|\s)ResearchVault\s+(0x[0-9a-fA-F]{40})/);
+  if (!m || !d || !r) throw new Error(`could not find all three vault addresses in forge output:\n${out.slice(-2000)}`);
+  return { vault: m[1], demoVault: d[1], researchVault: r[1] };
 }
 
 async function main() {
@@ -226,7 +237,7 @@ async function main() {
   await startAnvil();
 
   const keys = {};
-  for (const k of ["agent", "customer", "modelSeller", "dataSeller", "demoAgent", "demoCustomer", "demoModelSeller", "demoDataSeller"]) {
+  for (const k of ["agent", "customer", "modelSeller", "dataSeller", "demoAgent", "demoCustomer", "demoModelSeller", "demoDataSeller", "researchAgent", "researchSeller"]) {
     keys[k] = generatePrivateKey();
   }
   const a = Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, privateKeyToAccount(v).address]));
@@ -236,16 +247,26 @@ async function main() {
 
   await fundDeployer(owner, CUSTOMER_FUNDING + DEMO_CUSTOMER_FUNDING);
   const before = { main: await balanceOf(a.customer), demo: await balanceOf(a.demoCustomer) };
-  const { vault, demoVault } = deployVaults({
+  const { vault, demoVault, researchVault } = deployVaults({
     owner,
-    main: { agent: a.agent, sellers: [a.modelSeller, a.dataSeller], prices: [MODEL_SELLER_PRICE, DATA_SELLER_PRICE], customer: a.customer, funding: CUSTOMER_FUNDING },
+    main: {
+      agent: a.agent,
+      sellers: [a.modelSeller, a.dataSeller, a.researchSeller],
+      prices: [MODEL_SELLER_PRICE, DATA_SELLER_PRICE, RESEARCH_DESK_PRICE],
+      customer: a.customer,
+      funding: CUSTOMER_FUNDING,
+    },
     demo: { agent: a.demoAgent, sellers: [a.demoModelSeller, a.demoDataSeller], prices: [MODEL_SELLER_PRICE, DATA_SELLER_PRICE], customer: a.demoCustomer, funding: DEMO_CUSTOMER_FUNDING },
+    // the desk's own vault buys only from the same model seller, at its own price; its requests are
+    // paid by what the main vault pays the desk's seller address, so nothing is funded here
+    research: { agent: a.researchAgent, sellers: [a.modelSeller], prices: [RESEARCH_MODEL_PRICE], treasury: RESEARCH_TREASURY, seller: a.researchSeller },
   });
   const deployBlock = parseInt(await rpc("eth_blockNumber"), 16);
   if ((await balanceOf(a.customer)) - before.main !== CUSTOMER_FUNDING) throw new Error("main customer was not funded");
   if ((await balanceOf(a.demoCustomer)) - before.demo !== DEMO_CUSTOMER_FUNDING) throw new Error("demo customer was not funded");
   console.log(`dev-fork: RequestVault ${vault} at block ${deployBlock}, customer ${a.customer} funded with ${CUSTOMER_FUNDING}`);
   console.log(`dev-fork: demo vault ${demoVault} (agent ${a.demoAgent}), customer ${a.demoCustomer} funded with ${DEMO_CUSTOMER_FUNDING}`);
+  console.log(`dev-fork: research desk vault ${researchVault} (agent ${a.researchAgent}); desk seller ${a.researchSeller} listed on the main vault at ${RESEARCH_DESK_PRICE}`);
 
   // the outside agent that pays over x402 with its own key
   const client = privateKeyToAccount(clientKey()).address;
@@ -277,6 +298,11 @@ async function main() {
     `DEMO_VAULT_CUSTOMER_KEY=${keys.demoCustomer}`,
     `DEMO_VAULT_MODEL_SELLER_KEY=${keys.demoModelSeller}`,
     `DEMO_VAULT_DATA_SELLER_KEY=${keys.demoDataSeller}`,
+    "# The research desk: a second Earmark app with its own vault, sold as a seller on the main vault.",
+    `RESEARCH_VAULT=${researchVault}`,
+    `RESEARCH_AGENT_KEY=${keys.researchAgent}`,
+    `RESEARCH_SELLER_KEY=${keys.researchSeller}`,
+    `RESEARCH_TREASURY_ADDRESS=${RESEARCH_TREASURY}`,
     `SELLER_AUTH_SECRET=${sellerAuthSecret}`,
     "DAILY_MODEL_CAP_USD=2",
     "",

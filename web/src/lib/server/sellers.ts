@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { isAddress, isHex, keccak256, toBytes, type Address, type Hex, type PrivateKeyAccount } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   clients,
   effectivePrice,
@@ -9,11 +10,47 @@ import {
   receiptTypes,
   remainingBudget,
   sellerSetHash,
+  servedVault,
   vaultDomain,
+  type Vault,
 } from "./chain";
+import { DEV_ONLY_takeSellerFailure, type FailureMode, type FailureTarget } from "./devFailureInjection";
 import { env } from "./env";
 import { AppError } from "./errors";
 import { assertModelBudget, recordModelSpend } from "./limits";
+
+/** Longest the agent waits for each seller before it gives up on the call and pays nothing. */
+export const SELLER_TIMEOUT_MS = {
+  model: 55_000, // above the model client's own 45 s timeout
+  data: 15_000, // the data source itself gets 10 s
+  research: 20_000, // the desk's quote (a work order)
+  researchFulfil: 120_000, // the desk opens its own request, buys a model call and settles
+} as const;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Dev-only failure injection (never in production). "bad-receipt" is returned for the caller to apply. */
+export async function injectedFailure(target: FailureTarget, boundMs: number): Promise<FailureMode | null> {
+  const mode = DEV_ONLY_takeSellerFailure(target);
+  if (mode === "error") throw new AppError("seller-failed", `The ${target} seller failed (dev failure injection: error)`, 502);
+  if (mode === "timeout") {
+    await sleep(boundMs + 5_000);
+    throw new AppError("seller-failed", `The ${target} seller stalled past the agent's bound (dev failure injection: timeout)`, 504);
+  }
+  return mode;
+}
+
+/** Dev-only: the same receipt signed by a throwaway key, so it can't verify. */
+export async function spoilReceipt(r: SellerResponse, base: SellerBase): Promise<SellerResponse> {
+  const wrong = privateKeyToAccount(generatePrivateKey());
+  const signature = await wrong.signTypedData({
+    domain: vaultDomain(base.vault.address),
+    types: receiptTypes,
+    primaryType: "Receipt",
+    message: { requestId: base.requestId, amount: BigInt(r.amount), responseHash: r.responseHash, chargeNonce: BigInt(base.chargeNonce) },
+  });
+  return { ...r, signature };
+}
 
 export const MODEL = "claude-haiku-4-5";
 // List rates for claude-haiku-4-5: $1 per million input tokens, $5 per million output tokens.
@@ -36,13 +73,18 @@ export interface SellerBase {
   requestId: Hex;
   chargeNonce: number;
   sellers: Address[]; // the request's seller set, sorted
+  vault: Vault; // the main vault unless the call names the research desk's vault
 }
 
 const g = globalThis as unknown as { __earmarkServed?: Set<string> };
 const served = (g.__earmarkServed ??= new Set());
 
-function parseBase(body: Record<string, unknown>): SellerBase {
+export function parseBase(body: Record<string, unknown>): SellerBase {
   const { requestId, chargeNonce, sellers } = body;
+  if (body.vault !== undefined && (typeof body.vault !== "string" || !isAddress(body.vault))) {
+    throw new AppError("bad-input", "vault must be an address", 400);
+  }
+  const vault = servedVault(body.vault as string | undefined);
   if (typeof requestId !== "string" || !isHex(requestId) || requestId.length !== 66) {
     throw new AppError("bad-input", "requestId must be a bytes32 hex string", 400);
   }
@@ -52,16 +94,17 @@ function parseBase(body: Record<string, unknown>): SellerBase {
   if (!Array.isArray(sellers) || sellers.length === 0 || !sellers.every((s) => typeof s === "string" && isAddress(s))) {
     throw new AppError("bad-input", "sellers must be the request's seller set", 400);
   }
-  return { requestId: requestId as Hex, chargeNonce, sellers: sellers as Address[] };
+  return { requestId: requestId as Hex, chargeNonce, sellers: sellers as Address[], vault };
 }
 
 /** A seller only works for an open, unexpired request it is in, with room left for its list price. */
-async function checkCanBePaid(me: PrivateKeyAccount, base: SellerBase): Promise<{ listPrice: bigint; left: bigint }> {
+export async function checkCanBePaid(me: PrivateKeyAccount, base: SellerBase): Promise<{ listPrice: bigint; left: bigint }> {
+  const v = base.vault.address;
   const [req, now, listPrice, left] = await Promise.all([
-    getRequest(base.requestId),
+    getRequest(base.requestId, v),
     latestTimestamp(),
-    effectivePrice(me.address),
-    remainingBudget(base.requestId),
+    effectivePrice(me.address, v),
+    remainingBudget(base.requestId, v),
   ]);
   if (req.status !== 1) throw new AppError("seller-failed", "Seller declined: the request is not open on chain", 402);
   if (BigInt(req.expiry) <= now) throw new AppError("seller-failed", "Seller declined: the request has expired", 402);
@@ -80,10 +123,10 @@ async function checkCanBePaid(me: PrivateKeyAccount, base: SellerBase): Promise<
   return { listPrice, left };
 }
 
-async function signReceipt(me: PrivateKeyAccount, base: SellerBase, amount: bigint, response: string, pricing: string): Promise<SellerResponse> {
+export async function signReceipt(me: PrivateKeyAccount, base: SellerBase, amount: bigint, response: string, pricing: string): Promise<SellerResponse> {
   const responseHash = keccak256(toBytes(response));
   const signature = await me.signTypedData({
-    domain: vaultDomain(),
+    domain: vaultDomain(base.vault.address),
     types: receiptTypes,
     primaryType: "Receipt",
     message: { requestId: base.requestId, amount, responseHash, chargeNonce: BigInt(base.chargeNonce) },
@@ -108,6 +151,7 @@ export async function serveModel(body: Record<string, unknown>): Promise<SellerR
   };
   if (!Array.isArray(messages) || messages.length === 0) throw new AppError("bad-input", "messages required", 400);
   const requested = BigInt(Math.min(Math.floor(Number(body.max_tokens ?? 400)) || 400, MAX_TOKENS_CAP));
+  const injected = await injectedFailure(base.vault.name === "research" ? "research-model" : "model", SELLER_TIMEOUT_MS.model);
 
   assertModelBudget(); // per-instance daily guard
   const me = clients().accounts.modelSeller;
@@ -161,7 +205,8 @@ export async function serveModel(body: Record<string, unknown>): Promise<SellerR
     stop_reason: msg.stop_reason,
     usage: { input_tokens: msg.usage.input_tokens, output_tokens: msg.usage.output_tokens },
   });
-  return signReceipt(me, base, amount > 0n ? amount : 1n, response, pricing);
+  const receipt = await signReceipt(me, base, amount > 0n ? amount : 1n, response, pricing);
+  return injected === "bad-receipt" ? spoilReceipt(receipt, base) : receipt;
 }
 
 function providerError(e: unknown): AppError {
@@ -197,6 +242,8 @@ export async function serveData(body: Record<string, unknown>): Promise<SellerRe
     throw new AppError("bad-input", "source must be wikipedia or fx", 400);
   }
 
+  if (base.vault.name !== "main") throw new AppError("bad-input", "The data seller only serves the main vault", 400);
+  const injected = await injectedFailure("data", SELLER_TIMEOUT_MS.data);
   const me = clients().accounts.dataSeller;
   const { listPrice } = await checkCanBePaid(me, base);
   const raw = (await getJson(url)) as Record<string, unknown>;
@@ -210,5 +257,6 @@ export async function serveData(body: Record<string, unknown>): Promise<SellerRe
         }
       : raw;
   const response = JSON.stringify({ source, url, data });
-  return signReceipt(me, base, listPrice, response, `fixed list price ${listPrice} units`);
+  const receipt = await signReceipt(me, base, listPrice, response, `fixed list price ${listPrice} units`);
+  return injected === "bad-receipt" ? spoilReceipt(receipt, base) : receipt;
 }

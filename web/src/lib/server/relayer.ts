@@ -1,5 +1,5 @@
 import "server-only";
-import { formatEther, parseEventLogs, type Address, type Hex, type TransactionReceipt } from "viem";
+import { formatEther, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
 import { clients, vaultAbi } from "./chain";
 import { env } from "./env";
 import { AppError } from "./errors";
@@ -46,17 +46,33 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Relayer submits a vault call and waits for it. Throws if it reverts or isn't mined in time. */
 export async function relay(call: VaultWrite, vault: Address = env.vault()): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
+  return send(vault, vaultAbi, call.functionName, call.args);
+}
+
+export const tokenAuthAbi = parseAbi([
+  "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes signature)",
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+  "event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)",
+]);
+
+/** Relayer submits a tUSD8 transferWithAuthorization signed by the payer (who holds no gas). */
+export async function relayTokenTransfer(args: readonly [Address, Address, bigint, bigint, bigint, Hex, Hex]) {
+  return send(env.token(), tokenAuthAbi, "transferWithAuthorization", args);
+}
+
+async function send(to: Address, abi: Abi, functionName: string, args: readonly unknown[]): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   const { relayer, pub } = clients();
+  const call = { functionName };
   const from = relayer.account.address;
   const { hash, nonce } = await serialized(async () => {
     const nonce = await pub.getTransactionCount({ address: from, blockTag: "pending" });
     try {
       const hash = await relayer.writeContract({
-        address: vault,
-        abi: vaultAbi,
-        functionName: call.functionName,
-        // the union above keeps call sites readable; viem checks the args at runtime
-        args: call.args as never,
+        address: to,
+        abi,
+        functionName,
+        // the VaultWrite union keeps call sites readable; viem checks the args at runtime
+        args: args as never,
         nonce,
       } as never);
       return { hash, nonce };

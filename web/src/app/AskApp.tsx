@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { AddrLink, Box, Money, NetworkNote } from "@/components/bits";
+import { AddrLink, Box, Money, NetworkNote, TxLink } from "@/components/bits";
 import { ApiError, postJson, streamPost } from "@/components/stream";
 import { Timeline } from "@/components/Timeline";
 import { sampleEvents, sampleQuote } from "@/lib/fixtures";
-import { UI_STATES, type Quote, type TimelineEvent, type UiState } from "@/lib/types";
+import { UI_STATES, type NetworkInfo, type Quote, type TimelineEvent, type UiState } from "@/lib/types";
 
 const SUGGESTIONS = [
   "What is 100 US dollars in euros today?",
@@ -27,6 +27,7 @@ export function AskApp() {
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
   const [ledgerUrl, setLedgerUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [research, setResearch] = useState(false);
 
   const view = isPreview
     ? {
@@ -71,7 +72,7 @@ export function AskApp() {
     setBusy(true);
     setState("paying");
     try {
-      await streamPost<TimelineEvent>("/api/ask", { quoteId: quote.quoteId }, (e) => {
+      await streamPost<TimelineEvent>("/api/ask", { quoteId: quote.quoteId, route: research ? "research" : "auto" }, (e) => {
         setEvents((prev) => [...prev, e]);
         if (e.type === "payment") setState("working");
         if (e.type === "status" && (e.state === "refused" || e.state === "error")) setState(e.state);
@@ -179,6 +180,12 @@ export function AskApp() {
             </p>
           </Box>
           {s === "quoting" && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" data-testid="route-research" checked={research} onChange={(e) => setResearch(e.target.checked)} disabled={busy || isPreview} />
+              Have the agent buy from the Earmark research desk (another Earmark app; its own vault spends part of this payment)
+            </label>
+          )}
+          {s === "quoting" && (
             <div className="flex gap-2">
               <button type="button" data-testid="pay" className="rounded bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-50" onClick={payAndAsk} disabled={busy || isPreview}>
                 Pay <Money units={q.price} /> and ask
@@ -227,7 +234,9 @@ export function AskApp() {
         </Box>
       )}
 
-      {["answered", "refused", "error", "relayer-out-of-gas"].includes(s) && (
+      {s === "refunded" && <RefundBox events={view.events} network={q?.network} />}
+
+      {["answered", "refused", "refunded", "error", "relayer-out-of-gas"].includes(s) && (
         <div className="flex gap-4 text-sm">
           {ledgerUrl && !isPreview && (
             <Link href={ledgerUrl} className="underline" data-testid="ledger-link">Open this request&apos;s ledger</Link>
@@ -236,5 +245,34 @@ export function AskApp() {
         </div>
       )}
     </div>
+  );
+}
+
+/** A seller failed, nothing was paid for its call, and the rest went back to the customer on chain. */
+function RefundBox({ events, network }: { events: TimelineEvent[]; network?: NetworkInfo }) {
+  const refund = events.find((e): e is Extract<TimelineEvent, { type: "close" }> => e.type === "close" && e.kind === "refunded");
+  const failed = events.filter((e) => e.type === "purchase" && e.outcome === "failed");
+  return (
+    <Box tone="warn" testId="refund-box">
+      <div className="font-medium">No answer. The customer was refunded on chain.</div>
+      <div className="text-sm">
+        {failed.length > 0 ? (
+          <>
+            A seller failed (an error, a timeout or a receipt that didn&apos;t verify), so the agent didn&apos;t pay for that call and
+            could not finish the answer.
+          </>
+        ) : (
+          <>A seller was paid but could not deliver, so the agent could not finish the answer. What the seller handed back is shown above.</>
+        )}
+        {refund ? (
+          <>
+            {" "}It refunded <b data-testid="refund-amount"><Money units={refund.margin} /></b>, everything not already paid to sellers
+            for work they delivered. <TxLink hash={refund.txHash} network={network} />
+          </>
+        ) : (
+          " The refund transaction did not go through; see the error above."
+        )}
+      </div>
+    </Box>
   );
 }

@@ -38,7 +38,17 @@ export function NetworkNote({ network }: { network?: NetworkInfo }) {
   );
 }
 
-export function Box({ children, tone = "plain", testId }: { children: React.ReactNode; tone?: "plain" | "good" | "bad" | "warn"; testId?: string }) {
+export function Box({
+  children,
+  tone = "plain",
+  testId,
+  attrs,
+}: {
+  children: React.ReactNode;
+  tone?: "plain" | "good" | "bad" | "warn";
+  testId?: string;
+  attrs?: Record<`data-${string}`, string | undefined>;
+}) {
   const tones = {
     plain: "border-zinc-200",
     good: "border-green-300 bg-green-50",
@@ -46,7 +56,7 @@ export function Box({ children, tone = "plain", testId }: { children: React.Reac
     warn: "border-amber-300 bg-amber-50",
   };
   return (
-    <div className={`rounded border p-3 ${tones[tone]}`} data-testid={testId}>
+    <div className={`rounded border p-3 ${tones[tone]}`} data-testid={testId} {...attrs}>
       {children}
     </div>
   );

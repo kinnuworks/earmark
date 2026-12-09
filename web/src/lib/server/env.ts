@@ -42,6 +42,11 @@ export const env = {
   demoCustomerKey: () => key("DEMO_VAULT_CUSTOMER_KEY"),
   demoModelSellerKey: () => key("DEMO_VAULT_MODEL_SELLER_KEY"),
   demoDataSellerKey: () => key("DEMO_VAULT_DATA_SELLER_KEY"),
+  // the research desk: a second Earmark app with its own vault, sold to the main app as a seller
+  researchVault: () => addr("RESEARCH_VAULT"),
+  researchAgentKey: () => key("RESEARCH_AGENT_KEY"),
+  researchSellerKey: () => key("RESEARCH_SELLER_KEY"),
+  researchTreasury: () => addr("RESEARCH_TREASURY_ADDRESS"),
   sellerAuthSecret: () => {
     const v = need("SELLER_AUTH_SECRET");
     if (v.length < 32) throw new AppError("config", "SELLER_AUTH_SECRET must be at least 32 characters");

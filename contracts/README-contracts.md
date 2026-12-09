@@ -94,7 +94,7 @@ forge test --fork-url http://127.0.0.1:8611 --gas-report
 
 - `test/RequestVault.t.sol`: success paths, each refusal both as a revert and as a `Refused` event, signature binding (every open param, other vault, other chain, malleable `s`), leaked agent key with and without open requests, key rotation and revocation, prompt injection to an attacker, the price timelock, close and refund accounting to the unit, ERC-1271 customer and seller, and a fuzz test of spend bounds.
 - `test/RequestVault.invariant.t.sol`: random opens, charges to any payee, closes, refunds, price changes, pauses, key rotations, donations and time. It checks that the vault balance equals the sum of `price - spent` over open requests, that every unit is conserved, and that the attacker and the agent key never hold tokens.
-- `test/Deploy.t.sol`: runs the deploy script against the fork with env vars set, and deploys both vaults with separate agents, sellers and funded customers.
+- `test/Deploy.t.sol`: runs the deploy script against the fork with env vars set, deploys both vaults with separate agents, sellers and funded customers, and deploys the research desk vault (own agent, treasury and seller set; refuses a shared agent, an unlisted desk seller, or a desk that lists itself).
 
 ## Deploy
 
@@ -111,4 +111,13 @@ CUSTOMER=0x... CUSTOMER_FUNDING=5000000 \
 DEMO_AGENT=0x... DEMO_SELLERS=0xC,0xD DEMO_SELLER_PRICES=5000,1000 DEMO_CUSTOMER=0x... DEMO_CUSTOMER_FUNDING=1000000 \
   forge script script/Deploy.s.sol ...
 ```
-The script refuses a demo vault that shares the main vault's agent, any seller, or its customer. `web/scripts/dev-fork.mjs` runs it this way on the local fork.
+The script refuses a demo vault that shares the main vault's agent, any seller, or its customer.
+
+It can also deploy the research desk's vault: a second Earmark app whose seller address is in the main vault's seller set. What the main vault pays that address funds the desk's own request on its own vault (the desk's seller address is that request's customer), bound to the desk's seller set and a smaller `maxUpstream`. No contract change is involved: each hop is an ordinary `charge`, `payAndOpen`, `charge` and `close`.
+
+```sh
+RESEARCH_AGENT=0x... RESEARCH_SELLERS=0xModel RESEARCH_SELLER_PRICES=3000 \
+RESEARCH_TREASURY=0x... RESEARCH_SELLER=0xDesk \
+  forge script script/Deploy.s.sol ...
+```
+`RESEARCH_SELLER` must be one of `SELLERS`, must not be in `RESEARCH_SELLERS`, and the desk's agent must differ from the main and demo agents. `web/scripts/dev-fork.mjs` runs it this way on the local fork.

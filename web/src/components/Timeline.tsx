@@ -1,4 +1,5 @@
-import type { NetworkInfo, TimelineEvent } from "@/lib/types";
+import Link from "next/link";
+import type { NetworkInfo, TimelineEvent, UpstreamEvent } from "@/lib/types";
 import { AddrLink, Box, Money, TxLink } from "./bits";
 
 export function Timeline({ events, network }: { events: TimelineEvent[]; network?: NetworkInfo }) {
@@ -32,7 +33,7 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
     case "purchase": {
       const tone = e.outcome === "charged" ? "plain" : e.outcome === "refused" ? "bad" : "warn";
       return (
-        <Box tone={tone} testId={`step-purchase-${e.outcome}`}>
+        <Box tone={tone} testId={`step-purchase-${e.outcome}`} attrs={{ "data-charge-nonce": e.chargeNonce?.toString(), "data-seller": e.seller }}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-medium">{e.label}</span>
             <span className="text-sm">
@@ -55,6 +56,8 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
         </Box>
       );
     }
+    case "upstream":
+      return <Upstream e={e} network={network} />;
     case "answer":
       return (
         <Box tone="good" testId="step-answer">
@@ -96,4 +99,51 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
     default:
       return null;
   }
+}
+
+/** The research desk's own request, opened by the payment above, and how it ended. */
+function Upstream({ e, network }: { e: UpstreamEvent; network?: NetworkInfo }) {
+  const deskNet = network ? { ...network, vault: e.vault } : undefined;
+  const tone = e.status === "Closed" ? "plain" : "warn";
+  return (
+    <Box tone={tone} testId="step-upstream" attrs={{ "data-request-id": e.requestId, "data-status": e.status, "data-vault": e.vault }}>
+      <div className="font-medium">
+        {e.app}: its own request, paid by the charge above ({e.status})
+      </div>
+      <div className="mt-1 text-sm text-zinc-600">
+        The payment of <Money units={e.price} /> opened request <span className="mono text-xs">{e.requestId.slice(0, 10)}…</span> on
+        the desk&apos;s vault <AddrLink addr={e.vault} network={deskNet} />. Its customer is the desk&apos;s seller address{" "}
+        <AddrLink addr={e.customer} network={deskNet} />, and it may spend at most <Money units={e.maxUpstream} /> on its own sellers.
+      </div>
+      <ul className="mt-1 space-y-1 text-xs">
+        {e.openTx && <li>Opened with the payment: <TxLink hash={e.openTx} network={deskNet} /></li>}
+        {e.charges.map((c, i) => (
+          <li key={i}>
+            {c.label}: {c.outcome === "charged" ? <>paid <Money units={c.amount} /></> : <>{c.outcome}{c.reason ? `: ${c.reason}` : ""}</>} <TxLink hash={c.txHash} network={deskNet} />
+          </li>
+        ))}
+        {e.settle && (
+          <li data-testid="upstream-settle">
+            {e.settle.kind === "closed" ? (
+              <>Closed: revenue <Money units={e.settle.revenue} />, upstream <Money units={e.settle.upstream} />, margin <Money units={e.settle.margin} /> to the desk</>
+            ) : (
+              <>Refunded <Money units={e.settle.margin} /> to its customer, the desk</>
+            )}{" "}
+            <TxLink hash={e.settle.txHash} network={deskNet} />
+          </li>
+        )}
+        {e.forward && (
+          <li data-testid="upstream-forward">
+            The desk passed <Money units={e.forward.amount} /> back to this request&apos;s customer <TxLink hash={e.forward.txHash} network={network} />
+          </li>
+        )}
+        {e.error && <li>Desk error: {e.error}</li>}
+      </ul>
+      {e.ledgerUrl && (
+        <Link href={e.ledgerUrl} className="mt-1 inline-block text-xs underline" data-testid="upstream-ledger-link">
+          Open the desk&apos;s ledger for this request
+        </Link>
+      )}
+    </Box>
+  );
 }
