@@ -745,10 +745,99 @@ contract RequestVaultTest is VaultBase {
         vm.expectRevert(RequestVault.NotAuthorized.selector);
         vault.close(id, wrongKey);
         vm.warp(vault.getRequest(id).expiry + 1);
+        uint256 before = bal(customer);
         vm.prank(stranger);
         vault.close(id, "");
-        assertEq(bal(treasury), PRICE - spent);
+        // after expiry a stranger's close returns the unspent rest to the customer
+        assertEq(bal(customer), before + PRICE - spent);
+        assertEq(bal(treasury), 0);
         assertEq(bal(stranger), 0);
+    }
+
+    /// Anyone may end an expired request, but then the unspent rest goes back to the customer.
+    /// What sellers were already paid stays paid.
+    function test_close_thirdPartyAfterExpiry_refundsCustomer() public {
+        bytes32 id = _open();
+        uint256 before = bal(customer);
+        uint256 spent = _spendOdd(id);
+        vm.warp(vault.getRequest(id).expiry + 1);
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit RequestVault.Refunded(id, customer, PRICE - spent, spent);
+        vm.prank(stranger);
+        vault.close(id, "");
+        assertEq(bal(customer), before + PRICE - spent);
+        assertEq(bal(treasury), 0);
+        assertEq(bal(sellerA), 123_457);
+        assertEq(bal(sellerB), 98_765);
+        assertEq(bal(address(vault)), 0);
+        assertEq(vault.totalHeld(), 0);
+        assertEq(uint8(vault.getRequest(id).status), uint8(RequestVault.Status.Refunded));
+        // a signature that isn't the agent's doesn't change that
+        bytes32 id2 = _open(_params("two"));
+        vm.warp(vault.getRequest(id2).expiry + 1);
+        bytes memory wrongKey = _sig(ATTACKER_PK, vault.closeDigest(id2));
+        vm.prank(attacker);
+        vault.close(id2, wrongKey);
+        assertEq(bal(attacker), 0);
+        assertEq(bal(treasury), 0);
+        assertEq(uint8(vault.getRequest(id2).status), uint8(RequestVault.Status.Refunded));
+    }
+
+    /// The customer closing its own expired request also gets the rest back.
+    function test_close_customerAfterExpiry_refundsCustomer() public {
+        bytes32 id = _open();
+        uint256 before = bal(customer);
+        vm.warp(vault.getRequest(id).expiry + 1);
+        vm.prank(customer);
+        vault.close(id, "");
+        assertEq(bal(customer), before + PRICE);
+        assertEq(bal(treasury), 0);
+    }
+
+    /// The agent's normal close is unchanged: before expiry, margin to the treasury.
+    function test_close_agentBeforeExpiry_unchanged() public {
+        bytes32 id = _open();
+        uint256 spent = _spendOdd(id);
+        uint256 before = bal(customer);
+        vm.warp(vault.getRequest(id).expiry); // last second before expiry
+        bytes memory closeSig = _sig(AGENT_PK, vault.closeDigest(id));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit RequestVault.Closed(id, PRICE, spent, PRICE - spent);
+        vm.prank(relayer);
+        vault.close(id, closeSig);
+        assertEq(bal(treasury), PRICE - spent);
+        assertEq(bal(customer), before);
+        assertEq(uint8(vault.getRequest(id).status), uint8(RequestVault.Status.Closed));
+    }
+
+    /// The agent's signature or the owner still sends the rest to the treasury after expiry.
+    function test_close_agentOrOwnerAfterExpiry_marginToTreasury() public {
+        bytes32 a = _open(_params("a"));
+        bytes32 b = _open(_params("b"));
+        uint256 before = bal(customer);
+        vm.warp(block.timestamp + TTL + 1);
+        bytes memory closeSig = _sig(AGENT_PK, vault.closeDigest(a));
+        vm.prank(stranger);
+        vault.close(a, closeSig);
+        vm.prank(owner);
+        vault.close(b, "");
+        assertEq(bal(treasury), 2 * PRICE);
+        assertEq(bal(customer), before);
+    }
+
+    /// Before expiry, a stranger without the agent's signature still can't close.
+    function test_close_thirdPartyBeforeExpiry_refused() public {
+        bytes32 id = _open();
+        vm.warp(vault.getRequest(id).expiry); // still open: charges allowed while timestamp <= expiry
+        vm.prank(stranger);
+        vm.expectRevert(RequestVault.NotAuthorized.selector);
+        vault.close(id, "");
+        bytes memory refundSig = _sig(AGENT_PK, vault.refundDigest(id));
+        vm.prank(stranger);
+        vm.expectRevert(RequestVault.NotAuthorized.selector);
+        vault.close(id, refundSig);
+        assertEq(uint8(vault.getRequest(id).status), uint8(RequestVault.Status.Open));
+        assertEq(bal(address(vault)), PRICE);
     }
 
     function test_closeSig_boundToRequest() public {

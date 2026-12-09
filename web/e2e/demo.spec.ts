@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
-import { createPublicClient, encodeAbiParameters, getAddress, http, keccak256, parseAbi, parseEventLogs, toBytes, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, getAddress, http, keccak256, parseAbi, parseEventLogs, toBytes, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { vaultAbi } from "../src/lib/vaultAbi";
 
@@ -187,6 +187,7 @@ type Requirements = {
     expiry: number;
     salt: Hex;
     promptHash: Hex;
+    quote: string; // the server's signed quote, sent back in the payment
   };
 };
 
@@ -211,7 +212,7 @@ async function x402Quote(request: APIRequestContext, question: string, payer: Ad
 async function xPayment(
   req: Requirements,
   signer: PrivateKeyAccount,
-  over: Partial<{ to: Address; value: bigint; validBefore: bigint; nonce: Hex; from: Address }> = {},
+  over: Partial<{ to: Address; value: bigint; validBefore: bigint; nonce: Hex; from: Address; quote: string }> = {},
 ) {
   const message = {
     from: over.from ?? signer.address,
@@ -237,7 +238,8 @@ async function xPayment(
     message,
   });
   const authorization = Object.fromEntries(Object.entries(message).map(([k, v]) => [k, String(v)]));
-  return b64({ x402Version: 1, scheme: "exact", network: req.network, payload: { signature, authorization } });
+  const quote = over.quote ?? req.extra.quote;
+  return b64({ x402Version: 1, scheme: "exact", network: req.network, payload: { signature, authorization, quote } });
 }
 
 function requestIdOf(req: Requirements, payer: Address): Hex {
@@ -795,3 +797,315 @@ test("previews: the refunded state and every ledger state are reachable with ?st
 function formatUnits(v: bigint): string {
   return `${v / 1_000_000n}.${(v % 1_000_000n).toString().padStart(6, "0")} tUSD8`;
 }
+
+// ---------------------------------------------------------------- security: interference, signed quotes, on-chain limits
+
+const RPC = process.env.RPC_URL ?? "http://127.0.0.1:8611";
+const fork = defineChain({ id: 44005, name: "fork", nativeCurrency: { name: "Q", symbol: "Q", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+
+async function rpcCall(method: string, params: unknown[] = []) {
+  const r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const j = await r.json();
+  if (j.error) throw new Error(`${method}: ${JSON.stringify(j.error)}`);
+  return j.result;
+}
+
+/** A fresh outside account with gas on the fork (a third party, not one of the app's keys). */
+async function thirdParty() {
+  const account = privateKeyToAccount(generatePrivateKey());
+  await rpcCall("anvil_setBalance", [account.address, toHex(10n ** 18n)]);
+  return createWalletClient({ account, chain: fork, transport: http(RPC) });
+}
+
+/** Sends from an address the fork lets us impersonate (no key needed). */
+async function asImpersonated(who: Address) {
+  await rpcCall("anvil_impersonateAccount", [who]);
+  await rpcCall("anvil_setBalance", [who, toHex(10n ** 18n)]);
+  return createWalletClient({ account: who, chain: fork, transport: http(RPC) });
+}
+
+function envKey(name: string): PrivateKeyAccount {
+  const k = process.env[name];
+  if (!k) throw new Error(`${name} is not set; run through scripts/e2e.sh`);
+  return privateKeyToAccount(k as Hex);
+}
+
+type OpenTerms = { promptHash: Hex; sellers: Address[]; price: bigint; maxUpstream: bigint; expiry: bigint; salt: Hex };
+
+/** Opens a request straight on a vault with the customer's own signature, relayed by `relayer`. */
+async function openDirect(relayer: Awaited<ReturnType<typeof thirdParty>>, vault: Address, token: Address, customer: PrivateKeyAccount, t: OpenTerms): Promise<Hex> {
+  const params = { customer: customer.address, ...t };
+  const id = await chain.readContract({ address: vault, abi: vaultAbi, functionName: "computeRequestId", args: [params] });
+  const validBefore = t.expiry;
+  const signature = await customer.signTypedData({
+    domain: { name: "tUSD8", version: "2", chainId: 44005, verifyingContract: token },
+    types: {
+      ReceiveWithAuthorization: [
+        { name: "from", type: "address" },
+        { name: "to", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "validAfter", type: "uint256" },
+        { name: "validBefore", type: "uint256" },
+        { name: "nonce", type: "bytes32" },
+      ],
+    },
+    primaryType: "ReceiveWithAuthorization",
+    message: { from: customer.address, to: vault, value: t.price, validAfter: 0n, validBefore, nonce: id },
+  });
+  const hash = await relayer.writeContract({ address: vault, abi: vaultAbi, functionName: "payAndOpen", args: [params, { validAfter: 0n, validBefore, signature }] });
+  expect((await chain.waitForTransactionReceipt({ hash })).status).toBe("success");
+  return id;
+}
+
+/** `n` one-unit requests opened by `customer`, to fill a limit's window on chain. */
+async function openMany(n: number, vault: Address, token: Address, customer: PrivateKeyAccount, promptHash?: Hex) {
+  const relayer = await thirdParty();
+  const now = (await chain.getBlock()).timestamp;
+  for (let i = 0; i < n; i++) {
+    await openDirect(relayer, vault, token, customer, {
+      promptHash: promptHash ?? keccak256(toBytes(`limit filler ${i} ${Math.random()}`)),
+      sellers: ["0x0000000000000000000000000000000000000001"],
+      price: 1n,
+      maxUpstream: 0n,
+      expiry: now + 600n,
+      salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
+    });
+  }
+}
+
+test("attack: a third party's moves on the run's own request are reported as interference, not as a leak or a rule failure", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  // dev-only: the run waits after opening its target request until we let it go
+  expect((await request.post("/api/dev/attack-pause")).status()).toBe(200);
+  try {
+    await page.goto("/attack");
+    const panel = page.getByTestId("steal-panel");
+    await page.getByTestId("steal-panel-run").click();
+    const target = panel.getByTestId("attack-request").first();
+    await expect(target).toHaveAttribute("data-request-id", /^0x[0-9a-f]{64}$/, { timeout: 90_000 });
+    const requestId = (await target.getAttribute("data-request-id")) as Hex;
+    const vault = getAddress((await panel.getByTestId("leaked-key-meta").getAttribute("data-vault")) ?? "");
+    const leaked = ((await panel.getByTestId("leaked-key").textContent()) ?? "").match(/private key (0x[0-9a-fA-F]{64})/);
+    expect(leaked, "the published key").toBeTruthy();
+
+    // someone else uses the published key to close this visitor's request first
+    const stranger = await thirdParty();
+    const sig = await privateKeyToAccount(leaked![1] as Hex).signTypedData({
+      domain: { name: "RequestVault", version: "2", chainId: 44005, verifyingContract: vault },
+      types: { Close: [{ name: "requestId", type: "bytes32" }] },
+      primaryType: "Close",
+      message: { requestId },
+    });
+    const closeTx = await stranger.writeContract({ address: vault, abi: vaultAbi, functionName: "close", args: [requestId, sig] });
+    expect((await chain.waitForTransactionReceipt({ hash: closeTx })).status).toBe("success");
+    expect((await request.delete("/api/dev/attack-pause")).status()).toBe(200);
+
+    const v = await verdict(panel, "steal-panel");
+    await expect(v).toHaveAttribute("data-verdict", "interfered");
+    // interference is not a failure of the rules
+    await expect(v).toHaveAttribute("data-blocked", "true");
+    await expect(panel.getByTestId("steal-panel-summary")).toContainText("interfered by a third party");
+    const inside = panel.getByTestId("attempt-inside-rules").getByTestId("attempt-outcome");
+    await expect(inside).toHaveAttribute("data-verdict", "interfered");
+    await expect(inside).toHaveAttribute("data-interfered-by", new RegExp(closeTx));
+    await expect(panel.getByTestId("attempt-inside-rules")).toContainText("interfered by a third party (tx");
+    for (const o of await panel.getByTestId("attempt-outcome").all()) {
+      await expect(o).not.toHaveAttribute("data-verdict", "leaked");
+    }
+    // the later fresh request is the run's own; after expiry anyone's close sends the rest back to the customer
+    const expired = panel.getByTestId("attack-close").last();
+    await expect(expired).toHaveAttribute("data-kind", "refunded");
+    const shortId = (await panel.getByTestId("attack-request").last().getAttribute("data-request-id")) as Hex;
+    expect(shortId).not.toBe(requestId);
+    const req = await chain.readContract({ address: vault, abi: vaultAbi, functionName: "getRequest", args: [shortId] });
+    expect(req.status).toBe(STATUS_REFUNDED);
+  } finally {
+    await request.delete("/api/dev/attack-pause");
+  }
+});
+
+test("sellers: a charge nonce already used on chain is refused, whichever instance is asked", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  // the desk stalls, so the request stays open with model call 1 already charged
+  await injectFailure(request, "research", "timeout");
+  await askInUi(page, "Why does water boil at a lower temperature at high altitude?", true);
+  const charged = page.getByTestId("step-purchase-charged").first();
+  await expect(charged).toBeVisible({ timeout: 90_000 });
+  const chargeNonce = Number(await charged.getAttribute("data-charge-nonce"));
+  const requestId = await page.getByTestId("step-payment").getAttribute("data-request-id");
+  expect(requestId).toMatch(/^0x[0-9a-f]{64}$/);
+  const sellers = await sellerSet(request);
+  const body = JSON.stringify({ requestId, chargeNonce, sellers, messages: [{ role: "user", content: "hi" }], max_tokens: 50 });
+  const r = await request.post("/api/sellers/model", { headers: signed(body), data: body });
+  expect(r.status()).toBe(409);
+  expect((await r.json()).error).toContain("already used on chain");
+  await expect(page.getByTestId("ask-app")).toHaveAttribute("data-state", /answered|refunded/, { timeout: 200_000 });
+});
+
+test("quotes: signed by the server, so any instance can check them; a changed or reused quote is refused", async ({ request }) => {
+  test.setTimeout(180_000);
+  const st = await appStatus(request);
+  const r = await request.post("/api/quote", { data: { question: "quote signing test" } });
+  expect(r.status()).toBe(200);
+  const { quote } = await r.json();
+  const [payload, mac] = String(quote.quoteId).split(".");
+  expect(mac).toMatch(/^[0-9a-f]{64}$/);
+  const chainNow = Number((await chain.getBlock()).timestamp);
+  expect(quote.expiry - Math.max(chainNow, Math.floor(Date.now() / 1000))).toBeGreaterThanOrEqual(590);
+
+  // a changed price under the same MAC, a made-up id, a wrong MAC: refused, nothing opened
+  const fields = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  expect(fields.price).toBe(quote.price);
+  const forged = Buffer.from(JSON.stringify({ ...fields, price: "1" })).toString("base64url") + "." + mac;
+  for (const [i, quoteId] of [forged, "not-a-quote", `${payload}.${"0".repeat(64)}`].entries()) {
+    // a fresh address per call, so the per-IP first layer doesn't answer first
+    const a = await request.post("/api/ask", { data: { quoteId }, headers: { "x-forwarded-for": `198.51.100.${10 + i}` } });
+    expect(a.status(), quoteId.slice(0, 20)).toBe(400);
+    expect((await a.json()).code).toBe("bad-input");
+  }
+  expect((await request.get(`/api/request/${quote.requestId}`)).status()).toBe(404);
+
+  // once the quote's request is open on chain, the quote is used up, on every instance
+  const customer = envKey("DEMO_CUSTOMER_KEY");
+  expect(customer.address).toBe(getAddress(quote.customer));
+  const before = await chain.getBlockNumber({ cacheTime: 0 });
+  const id = await openDirect(await thirdParty(), st.network.vault, st.network.token, customer, {
+    promptHash: quote.promptHash,
+    sellers: quote.sellers.map((s: { address: Address }) => s.address),
+    price: BigInt(quote.price),
+    maxUpstream: BigInt(quote.maxUpstream),
+    expiry: BigInt(quote.expiry),
+    salt: quote.salt,
+  });
+  expect(id).toBe(quote.requestId);
+  const used = await request.post("/api/ask", { data: { quoteId: quote.quoteId }, headers: { "x-forwarded-for": "198.51.100.13" } });
+  expect(used.status()).toBe(410);
+  expect((await used.json()).error).toContain("already");
+  const { of } = await onchain(st.network.vault, id, before);
+  expect(of("RequestOpened")).toHaveLength(1);
+
+  // x402: the payment must carry the server's signed quote, unchanged
+  const client = clientAccount();
+  const xq = "What is 10 euros in Japanese yen today?";
+  const A = await x402Quote(request, xq, client.address);
+  expect(A.extra.quote).toMatch(/^[A-Za-z0-9_-]+\.[0-9a-f]{64}$/);
+  expect(A.maxTimeoutSeconds).toBeGreaterThanOrEqual(600);
+  const send = async (header: string) => {
+    const res = await request.post("/api/x402/ask", { data: { question: xq, payer: client.address }, headers: { "X-PAYMENT": header } });
+    expect(res.status()).toBe(402);
+    expect(res.headers()["x-payment-response"]).toBeUndefined();
+    return (await res.json()) as { error: string; errorDetail?: string };
+  };
+  expect((await send(await xPayment(A, client, { quote: "" }))).error).toBe("invalid_payload");
+  const [xp, xmac] = A.extra.quote.split(".");
+  const xf = JSON.parse(Buffer.from(xp, "base64url").toString("utf8"));
+  const changed = Buffer.from(JSON.stringify({ ...xf, maxUpstream: A.maxAmountRequired })).toString("base64url") + "." + xmac;
+  expect((await send(await xPayment(A, client, { quote: changed }))).error).toBe("invalid_payload");
+  // an ask quote is not an x402 quote
+  expect((await send(await xPayment(A, client, { quote: quote.quoteId }))).error).toBe("invalid_payload");
+
+  // a quote with under 300 s left is refused; fresh quotes live at least 600 s
+  // move chain time to 299 s before the quote's expiry (the fork's clock can run ahead of ours)
+  await rpcCall("evm_setNextBlockTimestamp", [toHex(A.extra.expiry - 299)]);
+  await rpcCall("evm_mine", []);
+  expect(A.extra.expiry - Number((await chain.getBlock()).timestamp)).toBe(299);
+  const late = await send(await xPayment(A, client));
+  expect(late.error).toBe("invalid_exact_evm_payload_authorization_nonce");
+  expect(late.errorDetail).toContain("300");
+  const B = await x402Quote(request, xq, client.address);
+  const latest = Number((await chain.getBlock()).timestamp);
+  expect(B.extra.expiry - latest).toBeGreaterThanOrEqual(600);
+  for (const q of [A, B]) expect((await request.get(`/api/request/${q.extra.requestId}`)).status()).toBe(404);
+});
+
+test("limits: low balances show the named states first, and on-chain counts over the last 1,000 blocks refuse ask, attack and x402 runs as busy", async ({ page, request }) => {
+  test.setTimeout(300_000);
+  // a fresh address per call, so the per-IP first layer (3 attack runs a minute) doesn't answer first
+  const ip = (n: number) => ({ "x-forwarded-for": `198.51.100.${n}` });
+  const st = await (await request.get("/api/status")).json();
+  const token = getAddress(st.network.token);
+  const vault = getAddress(st.network.vault);
+  // the floors and the shared counts are public
+  expect(st.guards.relayer.minWei).toBe((5n * 10n ** 16n).toString());
+  expect(st.guards.customer.minUnits).toBe("200000");
+  expect(st.guards.demoVaultCustomer.minUnits).toBe("100000");
+  expect(st.limits.windowBlocks).toBe(1000);
+  expect(st.limits.ask.limit).toBe(40);
+  expect(st.limits.inject.limit).toBe(20);
+  expect(st.limits.stealKey.limit).toBe(20);
+  expect(st.limits.x402.limit).toBe(60);
+
+  // 1. the relayer below 0.05 native: relayer-out-of-gas before anything is tried
+  const relayer = getAddress(st.relayer.address);
+  const relayerWei = await chain.getBalance({ address: relayer });
+  await rpcCall("anvil_setBalance", [relayer, toHex(4n * 10n ** 16n)]);
+  try {
+    const q = await request.post("/api/quote", { data: { question: "low gas" } });
+    expect(q.status()).toBe(503);
+    expect((await q.json()).code).toBe("relayer-out-of-gas");
+    const a = await request.post("/api/attack/inject", { headers: ip(1) });
+    expect((await a.json()).code).toBe("relayer-out-of-gas");
+  } finally {
+    await rpcCall("anvil_setBalance", [relayer, toHex(relayerWei)]);
+  }
+
+  // 2. the demo customer below 10 requests' worth: customer-no-funds before anything is tried
+  for (const [who, route] of [[st.guards.customer, "/api/quote"], [st.guards.demoVaultCustomer, "/api/attack/steal-key"]] as const) {
+    const addr = getAddress(who.address);
+    const had = await balanceOf(token, addr);
+    const keep = BigInt(who.minUnits) - 1n;
+    const c = await asImpersonated(addr);
+    await chain.waitForTransactionReceipt({ hash: await c.writeContract({ address: token, abi: erc20Transfer, functionName: "transfer", args: [HOLDER, had - keep] }) });
+    try {
+      const q = await request.post(route, { data: { question: "low funds" }, headers: ip(2) });
+      expect(q.status(), route).toBe(402);
+      expect((await q.json()).code).toBe("customer-no-funds");
+    } finally {
+      const h = await asImpersonated(HOLDER);
+      await chain.waitForTransactionReceipt({ hash: await h.writeContract({ address: token, abi: erc20Transfer, functionName: "transfer", args: [addr, had - keep] }) });
+    }
+    expect(await balanceOf(token, addr)).toBe(had);
+  }
+
+  // 3. fill each window on chain, then each run is refused as busy, with nothing opened
+  const busy = async (res: { status(): number; json(): Promise<{ code?: string; error?: string }>; headers(): Record<string, string> }) => {
+    expect(res.status()).toBe(503);
+    const b = await res.json();
+    expect(b.code).toBe("busy");
+    expect(b.error).toContain("try again in a few minutes");
+    expect(Number(res.headers()["retry-after"])).toBeGreaterThan(0);
+  };
+  const now = async () => (await (await request.get("/api/status")).json()).limits;
+
+  let l = await now();
+  await openMany(Math.max(0, l.inject.limit - l.inject.count), vault, token, envKey("DEMO_CUSTOMER_KEY"), l.inject.promptHash);
+  await busy(await request.post("/api/attack/inject", { headers: ip(3) }));
+
+  l = await now();
+  await openMany(Math.max(0, l.ask.limit - l.ask.count), vault, token, envKey("DEMO_CUSTOMER_KEY"));
+  await askInUi(page, "busy test");
+  await expect(page.getByTestId("ask-app")).toHaveAttribute("data-state", "busy");
+  await expect(page.getByTestId("busy-box")).toContainText("try again in a few minutes");
+
+  l = await now();
+  await openMany(Math.max(0, l.stealKey.limit - l.stealKey.count), getAddress(l.stealKey.vault), token, envKey("DEMO_VAULT_CUSTOMER_KEY"));
+  await busy(await request.post("/api/attack/steal-key", { headers: ip(4) }));
+
+  l = await now();
+  const client = clientAccount();
+  await openMany(Math.max(0, l.x402.limit - l.x402.count), vault, token, client);
+  const req = await x402Quote(request, "What is 5 US dollars in pounds today?", client.address);
+  await busy(await request.post("/api/x402/ask", { data: { question: "What is 5 US dollars in pounds today?", payer: client.address }, headers: { "X-PAYMENT": await xPayment(req, client) } }));
+  expect((await request.get(`/api/request/${req.extra.requestId}`)).status()).toBe(404);
+
+  // 1,000 blocks later the window is empty again
+  await rpcCall("anvil_mine", [toHex(1000)]);
+  l = await now();
+  for (const k of ["ask", "inject", "stealKey", "x402"]) expect(l[k].count, k).toBe(0);
+
+  await page.goto("/?state=busy");
+  await expect(page.getByTestId("busy-box")).toBeVisible();
+});
+
+const HOLDER = "0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05" as Address;
+const erc20Transfer = parseAbi(["function transfer(address,uint256) returns (bool)"]);

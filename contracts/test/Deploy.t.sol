@@ -38,6 +38,15 @@ contract DeployScriptTest is Test {
         assertTrue(v.getSeller(s1).active);
     }
 
+    /// A price increase queued after a request opens must not apply before that request expires.
+    /// The longest request lives 600 s; at about 1 s per block the default delay is 3x that.
+    function test_deploy_defaultPriceDelay_outlastsTheLongestRequest() public {
+        Deploy d = new Deploy();
+        assertEq(d.LONGEST_REQUEST_SECONDS(), 600);
+        assertEq(d.DEFAULT_PRICE_DELAY_BLOCKS(), 1800);
+        assertGt(d.DEFAULT_PRICE_DELAY_BLOCKS(), d.LONGEST_REQUEST_SECONDS());
+    }
+
     /// Both vaults, each with its own agent, sellers and funded customer (no env, so tests can run in parallel).
     function test_deploy_mainAndDemoVaults_separateAgentsSellersAndFunds() public {
         address holder = 0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05;

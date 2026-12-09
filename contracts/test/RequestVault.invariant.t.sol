@@ -30,6 +30,7 @@ contract Handler is Test {
     uint256 public refusals;
     uint256 public paidCharges;
     uint256 public opens;
+    uint256 public strangerCloses; // post-expiry closes that refunded the customer
 
     constructor(RequestVault v, address owner_, uint256 agentPk_, uint256[4] memory payeePks) {
         vault = v;
@@ -123,14 +124,35 @@ contract Handler is Test {
         bytes32 id = ids[bound(idSeed, 0, ids.length - 1)];
         RequestVault.Request memory q = vault.getRequest(id);
         if (q.status != RequestVault.Status.Open) return;
+        bool expired = block.timestamp > q.expiry;
         bytes memory sig;
-        address caller;
-        if (who % 3 == 0) caller = owner;
-        else if (who % 3 == 1) caller = q.customer;
-        else sig = _sig(agentPk, vault.closeDigest(id));
-        vm.prank(caller == address(0) ? address(0xBEEF) : caller);
+        address caller = address(0xBEEF);
+        bool toCustomer;
+        if (who % 4 == 0) {
+            caller = owner;
+        } else if (who % 4 == 1) {
+            caller = q.customer;
+            toCustomer = expired; // the customer's own close after expiry is a refund
+        } else if (who % 4 == 2) {
+            sig = _sig(agentPk, vault.closeDigest(id));
+        } else {
+            // a stranger with no signature: only after expiry, and the rest goes to the customer
+            if (!expired) {
+                vm.prank(caller);
+                vm.expectRevert(RequestVault.NotAuthorized.selector);
+                vault.close(id, sig);
+                return;
+            }
+            toCustomer = true;
+        }
+        vm.prank(caller);
         vault.close(id, sig);
-        toTreasury += q.price - q.spent;
+        if (toCustomer) {
+            toCustomers += q.price - q.spent;
+            strangerCloses++;
+        } else {
+            toTreasury += q.price - q.spent;
+        }
     }
 
     function refund(uint256 idSeed, bool byOwner) external {
@@ -261,5 +283,6 @@ contract RequestVaultInvariantTest is VaultBase {
         console2.log("opens", handler.opens());
         console2.log("paid charges", handler.paidCharges());
         console2.log("refused charges", handler.refusals());
+        console2.log("post-expiry closes refunded to the customer", handler.strangerCloses());
     }
 }
