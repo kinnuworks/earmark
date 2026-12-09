@@ -10,7 +10,7 @@ import {RequestVault, IERC3009Token} from "../src/RequestVault.sol";
 /// Env:
 ///   OWNER, AGENT, TREASURY       required addresses
 ///   TOKEN                        default: tUSD8 on Aevum testnet
-///   PRICE_DELAY_BLOCKS           default: 300
+///   PRICE_DELAY_BLOCKS           default: 1800 (3x the longest request life at about 1 s per block)
 ///   SELLERS, SELLER_PRICES       optional, comma-separated, same length (prices in tUSD8 units, 6 decimals)
 ///   CUSTOMER, CUSTOMER_FUNDING   optional: send this many tUSD8 units to the main vault's customer
 ///   DEMO_AGENT                   optional: deploy the demo vault with this agent (its key gets published)
@@ -25,6 +25,11 @@ import {RequestVault, IERC3009Token} from "../src/RequestVault.sol";
 ///   forge script script/Deploy.s.sol --fork-url http://127.0.0.1:8611
 contract Deploy is Script {
     address internal constant TUSD8 = 0x456569838f1d43009A91ebA4263147Afd7233483;
+    /// The app's longest request (ask, x402, inject) lives this long.
+    uint256 public constant LONGEST_REQUEST_SECONDS = 600;
+    /// Aevum makes about one block a second, so a price increase queued after a request opens
+    /// matures well after that request has expired.
+    uint256 public constant DEFAULT_PRICE_DELAY_BLOCKS = 1800;
 
     struct VaultConfig {
         address agent;
@@ -48,7 +53,7 @@ contract Deploy is Script {
         address token = vm.envOr("TOKEN", TUSD8);
         address owner = vm.envAddress("OWNER");
         address treasury = vm.envAddress("TREASURY");
-        uint256 delay = vm.envOr("PRICE_DELAY_BLOCKS", uint256(300));
+        uint256 delay = vm.envOr("PRICE_DELAY_BLOCKS", DEFAULT_PRICE_DELAY_BLOCKS);
         VaultConfig memory main = VaultConfig({
             agent: vm.envAddress("AGENT"),
             sellers: vm.envOr("SELLERS", ",", new address[](0)),

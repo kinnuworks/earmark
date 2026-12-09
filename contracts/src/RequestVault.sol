@@ -315,13 +315,15 @@ contract RequestVault {
 
     // ================================================================ settlement
 
-    /// Ends the request and sends what is left (price - spent) to the treasury as margin.
-    /// Allowed for the owner, the customer, anyone holding an agent Close signature, or anyone after expiry.
+    /// Ends the request. The owner, or anyone holding an agent Close signature, sends what is left
+    /// (price - spent) to the treasury as margin; so does the customer before expiry. After expiry
+    /// anyone else may close it too, but then what is left goes back to the customer.
     function close(bytes32 requestId, bytes calldata agentSig) external nonReentrant {
         Request storage q = requests[requestId];
         if (q.status != Status.Open) revert NotOpen();
-        if (msg.sender != owner && msg.sender != q.customer && block.timestamp <= q.expiry) {
-            if (!_isValidSig(agent, closeDigest(requestId), agentSig)) revert NotAuthorized();
+        if (msg.sender != owner && !_isValidSig(agent, closeDigest(requestId), agentSig)) {
+            if (block.timestamp > q.expiry) return _refundRest(requestId, q);
+            if (msg.sender != q.customer) revert NotAuthorized();
         }
         uint256 revenue = q.price;
         uint256 upstream = q.spent;
@@ -338,13 +340,7 @@ contract RequestVault {
         Request storage q = requests[requestId];
         if (q.status != Status.Open) revert NotOpen();
         if (msg.sender != owner && !_isValidSig(agent, refundDigest(requestId), agentSig)) revert NotAuthorized();
-        uint256 upstream = q.spent;
-        uint256 amount = uint256(q.price) - upstream;
-        address customer = q.customer;
-        q.status = Status.Refunded;
-        totalHeld -= amount;
-        emit Refunded(requestId, customer, amount, upstream);
-        if (amount != 0) _transfer(customer, amount);
+        _refundRest(requestId, q);
     }
 
     /// Sends tokens that arrived outside payAndOpen (plain transfers) to the treasury.
@@ -535,6 +531,17 @@ contract RequestVault {
         totalHeld -= amount;
         emit Charged(requestId, seller, amount, responseHash, chargeNonce);
         _transfer(seller, amount);
+    }
+
+    /// Sends price - spent back to the customer. Sellers already paid stay paid.
+    function _refundRest(bytes32 requestId, Request storage q) private {
+        uint256 upstream = q.spent;
+        uint256 amount = uint256(q.price) - upstream;
+        address customer = q.customer;
+        q.status = Status.Refunded;
+        totalHeld -= amount;
+        emit Refunded(requestId, customer, amount, upstream);
+        if (amount != 0) _transfer(customer, amount);
     }
 
     function _setSeller(address seller, uint256 newPrice) private {

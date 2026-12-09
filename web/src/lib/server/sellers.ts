@@ -11,6 +11,7 @@ import {
   remainingBudget,
   sellerSetHash,
   servedVault,
+  vaultAbi,
   vaultDomain,
   type Vault,
 } from "./chain";
@@ -76,6 +77,8 @@ export interface SellerBase {
   vault: Vault; // the main vault unless the call names the research desk's vault
 }
 
+// Charge nonces this instance has served. The chain check in checkCanBePaid covers every instance
+// once the charge lands; this set only covers the gap between serving and charging, per instance.
 const g = globalThis as unknown as { __earmarkServed?: Set<string> };
 const served = (g.__earmarkServed ??= new Set());
 
@@ -100,11 +103,12 @@ export function parseBase(body: Record<string, unknown>): SellerBase {
 /** A seller only works for an open, unexpired request it is in, with room left for its list price. */
 export async function checkCanBePaid(me: PrivateKeyAccount, base: SellerBase): Promise<{ listPrice: bigint; left: bigint }> {
   const v = base.vault.address;
-  const [req, now, listPrice, left] = await Promise.all([
+  const [req, now, listPrice, left, nonceUsed] = await Promise.all([
     getRequest(base.requestId, v),
     latestTimestamp(),
     effectivePrice(me.address, v),
     remainingBudget(base.requestId, v),
+    clients().pub.readContract({ address: v, abi: vaultAbi, functionName: "chargeNonceUsed", args: [base.requestId, BigInt(base.chargeNonce)] }),
   ]);
   if (req.status !== 1) throw new AppError("seller-failed", "Seller declined: the request is not open on chain", 402);
   if (BigInt(req.expiry) <= now) throw new AppError("seller-failed", "Seller declined: the request has expired", 402);
@@ -114,6 +118,8 @@ export async function checkCanBePaid(me: PrivateKeyAccount, base: SellerBase): P
   if (!base.sellers.some((s) => s.toLowerCase() === me.address.toLowerCase())) {
     throw new AppError("seller-failed", "Seller declined: this seller is not in the request's set", 402);
   }
+  // the vault burns a charge nonce once it pays or refuses it, so this holds across instances
+  if (nonceUsed) throw new AppError("seller-failed", "Seller declined: this charge nonce is already used on chain", 409);
   if (left < listPrice) {
     throw new AppError("seller-failed", `Seller declined: budget left ${left} is below its list price ${listPrice}`, 402);
   }

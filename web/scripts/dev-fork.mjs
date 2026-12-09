@@ -204,7 +204,8 @@ function deployVaults({ owner, main, demo, research }) {
         ...process.env,
         OWNER: owner,
         TREASURY,
-        PRICE_DELAY_BLOCKS: "300",
+        // longer than any request lives (600 s at about 1 s per block), so a raise can't hit an open request
+        PRICE_DELAY_BLOCKS: "1800",
         AGENT: main.agent,
         SELLERS: main.sellers.join(","),
         SELLER_PRICES: main.prices.join(","),
@@ -240,10 +241,19 @@ async function main() {
   for (const k of ["agent", "customer", "modelSeller", "dataSeller", "demoAgent", "demoCustomer", "demoModelSeller", "demoDataSeller", "researchAgent", "researchSeller"]) {
     keys[k] = generatePrivateKey();
   }
+  // e2e.sh passes the two customers' throwaway keys so the tests can open requests as them
+  for (const [k, name] of [["customer", "DEMO_CUSTOMER_KEY"], ["demoCustomer", "DEMO_VAULT_CUSTOMER_KEY"]]) {
+    const v = process.env[name]?.trim();
+    if (!v) continue;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(v)) throw new Error(`${name} is not a 32-byte hex key`);
+    keys[k] = v;
+  }
   const a = Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, privateKeyToAccount(v).address]));
   const owner = privateKeyToAccount(OWNER_KEY).address;
   // e2e.sh passes its own secret so the test can sign seller calls; otherwise make one
   const sellerAuthSecret = process.env.SELLER_AUTH_SECRET?.trim() || randomBytes(32).toString("hex");
+  // signs quotes so any server instance can check them
+  const quoteSecret = process.env.QUOTE_SECRET?.trim() || randomBytes(32).toString("hex");
 
   await fundDeployer(owner, CUSTOMER_FUNDING + DEMO_CUSTOMER_FUNDING);
   const before = { main: await balanceOf(a.customer), demo: await balanceOf(a.demoCustomer) };
@@ -304,6 +314,7 @@ async function main() {
     `RESEARCH_SELLER_KEY=${keys.researchSeller}`,
     `RESEARCH_TREASURY_ADDRESS=${RESEARCH_TREASURY}`,
     `SELLER_AUTH_SECRET=${sellerAuthSecret}`,
+    `QUOTE_SECRET=${quoteSecret}`,
     "DAILY_MODEL_CAP_USD=2",
     "",
   ];

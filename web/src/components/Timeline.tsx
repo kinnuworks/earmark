@@ -18,7 +18,7 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
   switch (e.type) {
     case "payment":
       return (
-        <Box testId="step-payment">
+        <Box testId="step-payment" attrs={{ "data-request-id": e.requestId }}>
           <div className="font-medium">Customer paid <Money units={e.amount} /></div>
           <div className="text-sm text-zinc-600">
             The payment opened a budget for this request only: up to <Money units={e.maxUpstream} /> may go to the listed

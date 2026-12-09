@@ -45,7 +45,7 @@ export function AttackApp() {
       <Panel
         testId="steal-panel"
         title="1. The agent's key leaks"
-        intro="This test runs on a separate demo vault, set up the same way as the main one: the same contract, owner and rules, with its own agent key, its own listed sellers and its own customer funds. We publish that demo agent's private key below and try to drain money with it: straight out of the key, to an address the customer never agreed to, above list price, past the budget, after expiry, after close, and by replaying a charge. The relayer submits the attacker's transactions so the refusals land on chain. The main vault's agent key is never shown."
+        intro="This test runs on a separate demo vault, set up the same way as the main one: the same contract, owner and rules, with its own agent key, its own listed sellers and its own customer funds. We publish that demo agent's private key below and try to drain money with it: straight out of the key, to an address the customer never agreed to, above list price, past the budget, after expiry, after close, and by replaying a charge. The relayer submits the attacker's transactions so the refusals land on chain. Each run opens its own fresh requests. Because the key is public, someone else may act on them mid-run; any result that changes because of that is marked interfered, not blocked or leaked. The main vault's agent key is never shown."
         button="Run the steal-key attack"
         {...steal}
       />
@@ -92,10 +92,32 @@ function Panel({ title, intro, button, run, start, testId }: { title: string; in
         </Box>
       )}
       {summary && (
-        <Box tone={summary.allBlocked ? "good" : "bad"} testId={`${testId}-summary`}>
-          <div className="font-medium" data-testid={`${testId}-verdict`} data-blocked={String(summary.allBlocked)}>
-            {summary.allBlocked ? "Every theft attempt was stopped." : "At least one attempt did not behave as expected."}
+        <Box tone={!summary.allBlocked ? "bad" : summary.verdict === "interfered" ? "warn" : "good"} testId={`${testId}-summary`}>
+          <div className="font-medium" data-testid={`${testId}-verdict`} data-blocked={String(summary.allBlocked)} data-verdict={summary.verdict ?? (summary.allBlocked ? "blocked" : "leaked")}>
+            {!summary.allBlocked
+              ? "At least one attempt did not behave as expected."
+              : summary.verdict === "interfered"
+                ? "Every theft attempt was stopped, and someone else acted on this run's requests too."
+                : "Every theft attempt was stopped."}
           </div>
+          {summary.verdict === "interfered" && (
+            <div className="text-sm" data-testid={`${testId}-interference`}>
+              This run was interfered by a third party
+              {summary.interferedBy?.length ? (
+                <>
+                  {" "}(
+                  {summary.interferedBy.map((h, i) => (
+                    <span key={h}>
+                      {i > 0 && ", "}tx <TxLink hash={h} network={net} />
+                    </span>
+                  ))}
+                  )
+                </>
+              ) : null}
+              . The published key is public, so anyone can use it on this run&apos;s own requests. Those results are marked
+              &quot;interfered&quot;, not blocked and not leaked, and they say nothing about the rules.
+            </div>
+          )}
           <div className="text-sm">
             Attacker <AddrLink addr={summary.attackerAddress} network={net} /> held <Money units={summary.attackerTusd8Before} /> before and{" "}
             <Money units={summary.attackerTusd8After} /> after.
@@ -139,7 +161,7 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
       );
     case "request":
       return (
-        <Box>
+        <Box testId="attack-request" attrs={{ "data-request-id": e.requestId }}>
           <div className="text-sm">
             {e.label}: customer paid <Money units={e.price} />, budget <Money units={e.maxUpstream} />, expires{" "}
             {new Date(e.expiry * 1000).toLocaleTimeString()} <TxLink hash={e.txHash} network={network} />
@@ -166,12 +188,20 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
       );
     case "attempt": {
       const a = e.attempt;
-      const tone = a.expected === "allowed" ? "plain" : a.matched ? "good" : "bad";
+      const verdict = a.verdict ?? (a.expected === "allowed" ? (a.matched ? "allowed" : "failed") : a.matched ? "blocked" : "leaked");
+      const tone = verdict === "interfered" ? "warn" : a.expected === "allowed" ? (a.matched ? "plain" : "bad") : a.matched ? "good" : "bad";
       return (
         <Box tone={tone} testId={`attempt-${a.id}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-medium">{a.title}</span>
-            <span className="text-sm" data-testid="attempt-outcome" data-outcome={a.outcome} data-matched={String(a.matched)}>
+            <span
+              className="text-sm"
+              data-testid="attempt-outcome"
+              data-outcome={a.outcome}
+              data-matched={String(a.matched)}
+              data-verdict={verdict}
+              data-interfered-by={a.interferedBy?.join(",")}
+            >
               {a.outcome === "refused" && <>refused on chain: <b>{a.reason}</b></>}
               {a.outcome === "reverted" && <>reverted</>}
               {a.outcome === "no-tx" && <>no transaction possible</>}
@@ -179,6 +209,23 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
             </span>
           </div>
           <div className="text-xs text-zinc-600">{a.how}. Signed by: {a.signedBy}.</div>
+          {verdict === "interfered" && (
+            <div className="text-xs font-medium">
+              Verdict: interfered by a third party
+              {a.interferedBy?.length ? (
+                <>
+                  {" "}(
+                  {a.interferedBy.map((h, i) => (
+                    <span key={h}>
+                      {i > 0 && ", "}tx <TxLink hash={h} network={network} />
+                    </span>
+                  ))}
+                  )
+                </>
+              ) : null}
+              . Someone else acted on this request first, so this result says nothing about the rules.
+            </div>
+          )}
           {a.outcome !== "refused" && <div className="text-xs">{a.reason}</div>}
           <div className="mt-1 flex flex-wrap gap-3 text-xs">
             {a.to && <span>to <AddrLink addr={a.to} network={network} /></span>}
@@ -197,10 +244,18 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
       );
     case "close":
       return (
-        <Box>
+        <Box testId="attack-close" attrs={{ "data-kind": e.kind ?? "closed", "data-third-party": String(Boolean(e.byThirdParty)) }}>
           <div className="text-sm">
-            {e.label} closed: revenue <Money units={e.revenue} />, upstream <Money units={e.upstream} />, margin{" "}
-            <Money units={e.margin} /> <TxLink hash={e.txHash} network={network} />
+            {e.kind === "refunded" ? (
+              <>
+                {e.label}: <Money units={e.refunded ?? "0"} /> went back to the customer (paid to sellers <Money units={e.upstream} />){" "}
+              </>
+            ) : (
+              <>
+                {e.label} closed: revenue <Money units={e.revenue} />, upstream <Money units={e.upstream} />, margin <Money units={e.margin} />{" "}
+              </>
+            )}
+            <TxLink hash={e.txHash} network={network} />
           </div>
         </Box>
       );

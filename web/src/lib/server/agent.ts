@@ -1,6 +1,7 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
+  getAddress,
   keccak256,
   toBytes,
   toHex,
@@ -18,6 +19,7 @@ import {
   closeTypes,
   computeRequestId,
   effectivePrice,
+  getRequest,
   latestTimestamp,
   network,
   receiptTypes,
@@ -38,6 +40,7 @@ import { assertRelayerGas, relay, vaultEvents } from "./relayer";
 import { signSellerCall } from "./sellerAuth";
 import { SELLER_TIMEOUT_MS, type SellerResponse } from "./sellers";
 import { parseWorkOrder, type WorkOrder } from "./workOrder";
+import { signQuote, verifyQuote } from "./quoteToken";
 
 export const PRICE = 20_000n; // 0.02 tUSD8 per question
 export const MAX_UPSTREAM = 12_000n; // at most 0.012 tUSD8 of it may go to sellers
@@ -47,11 +50,7 @@ export type Emit = (e: TimelineEvent) => void;
 
 // ---------------------------------------------------------------- quotes
 
-type StoredQuote = { quote: Quote; created: number };
-const g = globalThis as unknown as { __earmarkQuotes?: Map<string, StoredQuote> };
-const quotes = (g.__earmarkQuotes ??= new Map());
-
-const SELLER_LABELS: Record<SellerName, string> = {
+export const SELLER_LABELS: Record<SellerName, string> = {
   model: "Model seller (claude-haiku-4-5, priced from real token usage)",
   data: "Data seller (Wikipedia summaries, Frankfurter FX rates)",
   research: "Earmark research desk (another Earmark app with its own vault; buys from the model seller)",
@@ -73,7 +72,7 @@ export async function sellerInfos(v: Vault = clients().main): Promise<SellerInfo
 
 export async function makeQuote(
   question: string,
-  opts: { price?: bigint; maxUpstream?: bigint; ttl?: bigint; vault?: Vault; customer?: Address; store?: boolean } = {},
+  opts: { price?: bigint; maxUpstream?: bigint; ttl?: bigint; vault?: Vault; customer?: Address } = {},
 ): Promise<Quote> {
   const q = question.trim();
   if (!q) throw new AppError("bad-input", "Ask a question first", 400);
@@ -122,20 +121,26 @@ export async function makeQuote(
     requestId,
     network: network(v.address),
   };
-  // only main-vault quotes for the demo customer can be redeemed through /api/ask
-  if (v.name !== "main" || opts.store === false) return quote;
-  const cutoff = Date.now() - 15 * 60_000;
-  for (const [k, v] of quotes) if (v.created < cutoff) quotes.delete(k);
-  quotes.set(quote.quoteId, { quote, created: Date.now() });
   return quote;
 }
 
-export function takeQuote(quoteId: string): Quote {
-  const s = quotes.get(quoteId);
-  if (!s) throw new AppError("quote-expired", "That quote is gone (expired or already used). Get a new one.", 410);
-  quotes.delete(quoteId);
-  if (s.quote.expiry * 1000 < Date.now()) throw new AppError("quote-expired", "That quote has expired. Get a new one.", 410);
-  return s.quote;
+/** A quote for the demo customer on the main vault; its quoteId is the signed quote itself. */
+export async function makeAskQuote(question: string): Promise<Quote> {
+  const quote = await makeQuote(question);
+  return { ...quote, quoteId: signQuote(quote, "ask") };
+}
+
+/** Checks a quote from /api/quote on any instance: our MAC, not expired, and not yet opened on chain. */
+export async function takeQuote(quoteId: string): Promise<Quote> {
+  const c = verifyQuote(quoteId, "ask", SELLER_LABELS);
+  if (!c.ok) throw new AppError("bad-input", `That quote can't be used (${c.why}). Get a new one.`, 400);
+  const q = c.quote;
+  if (getAddress(q.customer) !== clients().main.customer.address) throw new AppError("bad-input", "That quote is not for the demo customer. Get a new one.", 400);
+  if (q.expiry * 1000 < Date.now()) throw new AppError("quote-expired", "That quote has expired. Get a new one.", 410);
+  // one use per quote, read from chain so every instance agrees
+  const r = await getRequest(q.requestId as Hex);
+  if (r.status !== 0) throw new AppError("quote-expired", "That quote was already used: its request is already open on chain. Get a new one.", 410);
+  return q;
 }
 
 // ---------------------------------------------------------------- one paid request

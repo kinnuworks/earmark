@@ -39,7 +39,9 @@ export function AskApp() {
             ? { code: "customer-no-funds", message: "Sample: the demo customer has no tUSD8 left." }
             : preview === "relayer-out-of-gas"
               ? { code: "relayer-out-of-gas", message: "Sample: the relayer has no gas to submit transactions." }
-              : null,
+              : preview === "busy"
+                ? { code: "busy", message: "Sample: 40 paid questions opened on chain in the last 1,000 blocks (limit 40)." }
+                : null,
         question: sampleQuote.question,
       }
     : { state, quote, events, error, question };
@@ -64,7 +66,7 @@ export function AskApp() {
   function fail(e: unknown) {
     const err = e instanceof ApiError ? e : new ApiError((e as Error).message, "error");
     setError({ code: err.code, message: err.message });
-    setState(err.code === "relayer-out-of-gas" ? "relayer-out-of-gas" : "error");
+    setState(err.code === "relayer-out-of-gas" ? "relayer-out-of-gas" : err.code === "busy" ? "busy" : "error");
   }
 
   async function payAndAsk() {
@@ -225,6 +227,17 @@ export function AskApp() {
         </Box>
       )}
 
+      {view.error && s === "busy" && (
+        <Box tone="warn" testId="busy-box">
+          <div className="font-medium">Busy: please try again in a few minutes</div>
+          <div className="text-sm">{view.error.message}</div>
+          <div className="mt-1 text-xs">
+            This demo pays for every answer, so it caps how many paid questions it opens. The count is read from the
+            chain over the last 1,000 blocks (about 17 minutes). Nothing was taken from the customer.
+          </div>
+        </Box>
+      )}
+
       {s === "refused" && (
         <Box tone="warn" testId="refused-box">
           <div className="text-sm">
@@ -236,7 +249,7 @@ export function AskApp() {
 
       {s === "refunded" && <RefundBox events={view.events} network={q?.network} />}
 
-      {["answered", "refused", "refunded", "error", "relayer-out-of-gas"].includes(s) && (
+      {["answered", "refused", "refunded", "error", "relayer-out-of-gas", "busy"].includes(s) && (
         <div className="flex gap-4 text-sm">
           {ledgerUrl && !isPreview && (
             <Link href={ledgerUrl} className="underline" data-testid="ledger-link">Open this request&apos;s ledger</Link>

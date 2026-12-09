@@ -90,7 +90,8 @@ async function main() {
   });
   console.log(`signed ReceiveWithAuthorization, nonce = requestId ${x.requestId}; retrying with X-PAYMENT (the agent loop takes up to a minute)`);
 
-  const paid = await post({ "X-PAYMENT": b64({ x402Version: 1, scheme: "exact", network: req.network, payload: { signature, authorization } }) });
+  // payload.quote: the server's signed quote, sent back unchanged so any server instance can check it
+  const paid = await post({ "X-PAYMENT": b64({ x402Version: 1, scheme: "exact", network: req.network, payload: { signature, authorization, quote: x.quote } }) });
   const settle = paid.res.headers.get("x-payment-response");
   if (settle) console.log(`X-PAYMENT-RESPONSE: ${JSON.stringify(unb64(settle))}`);
   if (paid.res.status !== 200) throw new Error(`paid request answered ${paid.res.status}: ${JSON.stringify(paid.body)}`);

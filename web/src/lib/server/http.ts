@@ -3,7 +3,9 @@ import { toAppError } from "./errors";
 
 export function jsonError(e: unknown): Response {
   const err = toAppError(e);
-  return Response.json({ error: err.message, code: err.code, detail: err.detail }, { status: err.status });
+  const headers: Record<string, string> = {};
+  if (err.code === "busy") headers["retry-after"] = err.detail?.retryAfterSeconds ?? "300";
+  return Response.json({ error: err.message, code: err.code, detail: err.detail }, { status: err.status, headers });
 }
 
 /** Streams one JSON object per line while `run` works. */

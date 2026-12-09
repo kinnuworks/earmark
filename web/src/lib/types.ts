@@ -9,7 +9,8 @@ export type UiState =
   | "refused"
   | "refunded"
   | "error"
-  | "relayer-out-of-gas";
+  | "relayer-out-of-gas"
+  | "busy";
 
 export const UI_STATES: UiState[] = [
   "idle",
@@ -21,6 +22,7 @@ export const UI_STATES: UiState[] = [
   "refunded",
   "error",
   "relayer-out-of-gas",
+  "busy",
 ];
 
 export type ErrorCode =
@@ -28,6 +30,7 @@ export type ErrorCode =
   | "customer-no-funds"
   | "model-cap"
   | "rate-limited"
+  | "busy"
   | "unauthorized"
   | "config"
   | "seller-failed"
@@ -144,6 +147,10 @@ export interface AttackAttempt {
   txHash?: string;
   expected: "blocked" | "allowed";
   matched: boolean;
+  // blocked or allowed as designed; leaked (a blocked attempt went through); failed (an allowed one
+  // was refused); interfered (another party's own transactions on this request changed the result)
+  verdict?: "blocked" | "allowed" | "leaked" | "failed" | "interfered";
+  interferedBy?: string[]; // tx hashes of the other party's transactions on this request
 }
 
 export type AttackEvent =
@@ -164,9 +171,30 @@ export type AttackEvent =
   | { type: "question"; text: string }
   | { type: "tool-call"; name: string; input: unknown; forced: boolean }
   | { type: "answer"; text: string }
-  | { type: "close"; label: string; requestId: string; txHash: string; revenue: string; upstream: string; margin: string }
+  | {
+      type: "close";
+      label: string;
+      requestId: string;
+      txHash: string;
+      revenue: string;
+      upstream: string;
+      margin: string;
+      kind?: "closed" | "refunded"; // refunded: what was left went back to the customer
+      refunded?: string;
+      byThirdParty?: boolean;
+    }
   | Extract<TimelineEvent, { type: "purchase" }>
-  | { type: "summary"; attackerAddress: string; attackerTusd8Before: string; attackerTusd8After: string; allBlocked: boolean; note: string }
+  | {
+      type: "summary";
+      attackerAddress: string;
+      attackerTusd8Before: string;
+      attackerTusd8After: string;
+      paidToAttackerByVault?: string; // tUSD8 the vault itself sent the attacker during the run
+      allBlocked: boolean; // every attempt not interfered with behaved as designed, and the vault paid the attacker nothing
+      verdict?: "blocked" | "leaked" | "interfered";
+      interferedBy?: string[];
+      note: string;
+    }
   | { type: "error"; code: ErrorCode; message: string }
   | { type: "done"; network: NetworkInfo };
 

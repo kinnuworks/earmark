@@ -2,6 +2,7 @@ import { runAsk } from "@/lib/server/agent";
 import { network } from "@/lib/server/chain";
 import { AppError } from "@/lib/server/errors";
 import { jsonError, readJson } from "@/lib/server/http";
+import { assertNotBusy, assertRelayerFloor } from "@/lib/server/guards";
 import { assertModelBudget, rateLimit } from "@/lib/server/limits";
 import {
   X402Error,
@@ -11,8 +12,6 @@ import {
   parsePayer,
   paymentRequired,
   requirements,
-  restore,
-  take,
   verifyPayment,
   type PaymentRequirements,
 } from "@/lib/server/x402";
@@ -26,7 +25,7 @@ const EXPOSE = { "access-control-expose-headers": "X-PAYMENT-RESPONSE" };
 
 export async function POST(req: Request) {
   try {
-    rateLimit(req, "x402", 20);
+    rateLimit(req, "x402", 20); // per instance, first layer
   } catch (e) {
     return jsonError(e);
   }
@@ -63,10 +62,8 @@ export async function POST(req: Request) {
 
   let verified;
   try {
+    // checks our signed quote, the payment and, on chain, that this requestId was never opened
     verified = await verifyPayment(header, question);
-    if (!take(verified.quote.requestId)) {
-      throw new X402Error("invalid_exact_evm_payload_authorization_nonce", "This requestId was already paid");
-    }
   } catch (e) {
     if (e instanceof X402Error) {
       return paymentRequired(e.code, await acceptsFor(e.quote && requirements(e.quote, resource)), e.message);
@@ -76,9 +73,11 @@ export async function POST(req: Request) {
 
   const { quote, payment, from } = verified;
   try {
-    assertModelBudget();
+    assertModelBudget(); // per instance
+    await assertRelayerFloor();
+    // x402 opens by outside payers on chain over the last 1,000 blocks, shared by every instance
+    await assertNotBusy("x402");
   } catch (e) {
-    restore(quote);
     return jsonError(e);
   }
 
@@ -88,8 +87,7 @@ export async function POST(req: Request) {
   const paid = events.find((e) => e.type === "payment");
   const errors = events.filter((e) => e.type === "error");
   if (!paid) {
-    // payAndOpen never mined: nothing moved, so the quote can be paid again
-    restore(quote);
+    // payAndOpen never mined: nothing moved, so the same payment can be sent again
     const first = errors[0];
     if (first?.code === "relayer-out-of-gas" || first?.code === "model-cap" || first?.code === "config") {
       return Response.json({ error: first.message, code: first.code, detail: first.detail }, { status: 503 });

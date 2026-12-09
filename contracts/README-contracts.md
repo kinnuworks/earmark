@@ -14,7 +14,7 @@ Solidity 0.8.24, `evm_version = "shanghai"` (no transient storage), `via_ir = tr
 | agent | signs `Charge`, `Close` and `Refund` messages (EIP-712). Holds nothing. |
 | seller | signs a `Receipt` for each charge (EOA or ERC-1271 contract) |
 | customer | signs one EIP-3009 `ReceiveWithAuthorization`; may `close` its own request |
-| anyone | relays every call; `close` after expiry; `skim` |
+| anyone | relays every call; `close` after expiry (the unspent rest then goes back to the customer); `skim` |
 
 ## Flow
 
@@ -28,6 +28,17 @@ Solidity 0.8.24, `evm_version = "shanghai"` (no transient storage), `via_ir = tr
    `payAndOpen(OpenParams, PaymentAuth)` recomputes the requestId, so the signature fixes the seller set, price, upstream cap and expiry. It pulls `price` and opens the request. `maxUpstream <= price`, 1 to 16 sellers, `expiry` in unix seconds.
 2. **Charge.** `charge(requestId, sellers[], seller, amount, responseHash, chargeNonce, agentSig, sellerSig)`. `tryCharge` takes the same inputs.
 3. **Settle.** `close(requestId, agentSig)` sends `price - spent` to the treasury as margin. `refund(requestId, agentSig)` sends `price - spent` back to the customer.
+
+## Who can close, and where the rest goes
+
+| Caller | Before expiry | After expiry |
+|---|---|---|
+| owner | `Closed`, rest to the treasury | `Closed`, rest to the treasury |
+| anyone with the agent's `Close` signature | `Closed`, rest to the treasury | `Closed`, rest to the treasury |
+| the customer | `Closed`, rest to the treasury | `Refunded`, rest to the customer |
+| anyone else | reverts `NotAuthorized` | `Refunded`, rest to the customer |
+
+After expiry, anyone can end a request that the agent left open, so money never sits in the vault. When that someone is not the owner or the agent, the unspent rest (`price - spent`) goes back to the customer, not to the treasury: an app that never closed a request doesn't earn its margin, and a stranger can't push it there. What sellers were already paid stays paid. The agent's normal close is unchanged. The post-expiry path emits `Refunded(requestId, customer, price - spent, spent)` and sets the status to `Refunded`. A customer that tUSD8 has blacklisted can't receive it, so that path reverts; the owner can close instead.
 
 ## EIP-712
 
@@ -60,7 +71,11 @@ Signatures are checked first and a bad one always reverts (`BadAgentSig`, `BadSe
 
 ## Seller registry
 
-`setSeller(seller, maxPricePerCall)`: a new seller is listed and active at once. A lower or equal price applies at once and cancels any pending increase. A higher price is queued and applies `priceDelayBlocks` blocks later (300 in the deploy script). `effectivePrice(seller)` returns the price in force for the current block. `setSellerActive` turns a listed seller on or off. Turning a seller back on does not skip a pending increase.
+`setSeller(seller, maxPricePerCall)`: a new seller is listed and active at once. A lower or equal price applies at once and cancels any pending increase. A higher price is queued and applies `priceDelayBlocks` blocks later (1,800 by default in the deploy script and in `web/scripts/dev-fork.mjs`). `effectivePrice(seller)` returns the price in force for the current block. `setSellerActive` turns a listed seller on or off. Turning a seller back on does not skip a pending increase.
+
+### Price increases and open requests
+
+The longest request the app opens lives 600 s (ask, x402 and the injection run; the research desk's live 300 s). Aevum makes about one block a second, so 600 s is about 600 blocks. The default delay of 1,800 blocks is three times that: an increase queued after a request opens matures about 1,200 blocks after that request has expired. We chose the delay alone over a per-request price snapshot. A snapshot needs the block each request opened at, and `Request` has only 8 spare bits across its three slots, so it would cost a new storage slot (about 20,000 gas) on every open. It would also need each seller's price history, because `setSeller` folds a matured increase into the base price when it queues the next one. The delay depends on blocks staying near one a second: if Aevum ever made more than three blocks a second, raise `PRICE_DELAY_BLOCKS` before deploying.
 
 ## Events
 
@@ -93,8 +108,9 @@ forge test --fork-url http://127.0.0.1:8611 --gas-report
 `AEVUM_FORK_URL` overrides the fork URL. The default invariant campaign is 16 runs of 40 calls (about a minute on the fork). `FOUNDRY_PROFILE=deep` runs 128 runs of 60 calls and 2,000 fuzz runs. Tests never keep a local copy of `block.number` across `vm.roll`, because under via-ir the compiler can re-read it. Test accounts are funded by impersonating the tUSD8 holder `0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05` on the fork.
 
 - `test/RequestVault.t.sol`: success paths, each refusal both as a revert and as a `Refused` event, signature binding (every open param, other vault, other chain, malleable `s`), leaked agent key with and without open requests, key rotation and revocation, prompt injection to an attacker, the price timelock, close and refund accounting to the unit, ERC-1271 customer and seller, and a fuzz test of spend bounds.
-- `test/RequestVault.invariant.t.sol`: random opens, charges to any payee, closes, refunds, price changes, pauses, key rotations, donations and time. It checks that the vault balance equals the sum of `price - spent` over open requests, that every unit is conserved, and that the attacker and the agent key never hold tokens.
-- `test/Deploy.t.sol`: runs the deploy script against the fork with env vars set, deploys both vaults with separate agents, sellers and funded customers, and deploys the research desk vault (own agent, treasury and seller set; refuses a shared agent, an unlisted desk seller, or a desk that lists itself).
+- Closing: a third party's close after expiry refunds the customer (sellers already paid stay paid); the customer's own close after expiry refunds it too; the agent's close before expiry, and the agent's or owner's close after it, still send the margin to the treasury; a third party's close before expiry is still refused.
+- `test/RequestVault.invariant.t.sol`: random opens, charges to any payee, closes (owner, customer, agent signature, and a stranger with no signature, refused before expiry and refunding the customer after it), refunds, price changes, pauses, key rotations, donations and time. It checks that the vault balance equals the sum of `price - spent` over open requests, that every unit is conserved, and that the attacker and the agent key never hold tokens.
+- `test/Deploy.t.sol`: checks the default price delay (1,800 blocks) outlasts the longest request; runs the deploy script against the fork with env vars set, deploys both vaults with separate agents, sellers and funded customers, and deploys the research desk vault (own agent, treasury and seller set; refuses a shared agent, an unlisted desk seller, or a desk that lists itself).
 
 ## Deploy
 

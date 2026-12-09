@@ -1,10 +1,11 @@
 import { sellerInfos } from "@/lib/server/agent";
 import { clients, network, researchVault, tokenBalance } from "@/lib/server/chain";
 import { env } from "@/lib/server/env";
+import { guardStatus, limitStatus } from "@/lib/server/guards";
 import { jsonError } from "@/lib/server/http";
 import { modelSpendToday, rateLimit } from "@/lib/server/limits";
 
-// Health of the money path: relayer gas, demo customer funds, model spend today.
+// Health of the money path: relayer gas, customer funds and their floors, the on-chain limits, model spend today.
 export async function GET(req: Request) {
   try {
     rateLimit(req, "status", 60);
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
       tokenBalance(accounts.agent.address),
       pub.getBalance({ address: accounts.agent.address }),
     ]);
-    const sellers = await sellerInfos();
+    const [sellers, guards, limits] = await Promise.all([sellerInfos(), guardStatus(), limitStatus()]);
     return Response.json({
       network: network(),
       relayer: { address: accounts.relayer.address, wei: relayerWei.toString() },
@@ -25,7 +26,10 @@ export async function GET(req: Request) {
       sellers: sellers.map((s) => ({ name: s.name, address: s.address, listPrice: s.listPrice })),
       // the research desk: its own vault, agent and treasury; its seller address is in the main set
       research: { vault: rv.address, agent: rv.agent.address, seller: main.researchSeller!.address, treasury: env.researchTreasury() },
-      modelSpendTodayUsd: modelSpendToday(),
+      // floors checked before any run, and the shared on-chain counts over the last 1,000 blocks
+      guards,
+      limits,
+      modelSpendTodayUsd: modelSpendToday(), // this instance only
       dailyModelCapUsd: env.dailyModelCapUsd(),
     });
   } catch (e) {

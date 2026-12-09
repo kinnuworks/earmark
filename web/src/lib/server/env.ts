@@ -20,6 +20,14 @@ function key(name: string): Hex {
   return v as Hex;
 }
 
+function count(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const v = Number(raw);
+  if (!Number.isSafeInteger(v) || v < 1) throw new AppError("config", `${name} must be a positive whole number`);
+  return v;
+}
+
 // Read on each call so a build without env never fails and nothing is cached at import time.
 export const env = {
   rpcUrl: () => process.env.RPC_URL?.trim() || "http://127.0.0.1:8611",
@@ -52,6 +60,16 @@ export const env = {
     if (v.length < 32) throw new AppError("config", "SELLER_AUTH_SECRET must be at least 32 characters");
     return v;
   },
+  // signs quotes so any server instance can check them (HMAC-SHA256)
+  quoteSecret: () => {
+    const v = need("QUOTE_SECRET");
+    if (v.length < 32) throw new AppError("config", "QUOTE_SECRET must be at least 32 characters");
+    return v;
+  },
+  // global limits read from chain: RequestOpened events in the last 1,000 blocks
+  askLimit: () => count("ASK_LIMIT_PER_1000_BLOCKS", 40),
+  attackLimit: () => count("ATTACK_LIMIT_PER_1000_BLOCKS", 20),
+  x402Limit: () => count("X402_LIMIT_PER_1000_BLOCKS", 60),
   anthropicKey: () => need("ANTHROPIC_API_KEY_BACKUP"),
   dailyModelCapUsd: () => {
     const v = Number(need("DAILY_MODEL_CAP_USD"));

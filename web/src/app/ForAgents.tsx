@@ -25,7 +25,9 @@ export function ForAgents() {
           <code>maxAmountRequired</code>, validBefore = <code>extra.expiry</code>, nonce = <code>extra.requestId</code>.
         </li>
         <li>
-          Send the same POST with an <code>X-PAYMENT</code> header (base64 JSON). The reply is <b>200</b> with the answer,
+          Send the same POST with an <code>X-PAYMENT</code> header (base64 JSON) whose <code>payload</code> holds the
+          signature, the authorization and <code>quote</code>: <code>extra.quote</code> sent back unchanged (the
+          server&apos;s signed quote). Pay with at least 300 s left on the quote. The reply is <b>200</b> with the answer,
           an <code>X-PAYMENT-RESPONSE</code> header, every transaction hash and the request&apos;s P&amp;L. A replayed
           payment, or one signed for another request, gets 402 and nothing goes on chain.
         </li>

@@ -85,6 +85,9 @@ export const sampleEvents: Record<UiState, TimelineEvent[]> = {
   "relayer-out-of-gas": [
     { type: "error", code: "relayer-out-of-gas", message: "The relayer 0x00…0000 has 0 native gas; one request needs about 0.0012." },
   ],
+  busy: [
+    { type: "error", code: "busy", message: "Sample: Busy: 40 paid questions opened on chain in the last 1,000 blocks (limit 40). Please try again in a few minutes (about 4 min)." },
+  ],
 };
 
 export const sampleNetwork = net;
