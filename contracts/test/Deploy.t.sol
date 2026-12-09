@@ -91,4 +91,69 @@ contract DeployScriptTest is Test {
         vm.expectRevert(bytes("DEMO_AGENT must differ from AGENT"));
         d.deploy(0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), makeAddr("treasury"), 300, main, demo);
     }
+
+    // ---------------------------------------------------------------- the chained research desk vault
+
+    function _researchSetup()
+        internal
+        returns (Deploy.VaultConfig memory main, Deploy.VaultConfig memory demo, Deploy.ResearchConfig memory research)
+    {
+        address model = makeAddr("model");
+        address desk = makeAddr("deskSeller");
+        main.agent = makeAddr("agent");
+        main.sellers = new address[](2);
+        main.sellers[0] = model;
+        main.sellers[1] = desk;
+        main.prices = new uint256[](2);
+        main.prices[0] = 5000;
+        main.prices[1] = 4000;
+        research.vault.agent = makeAddr("deskAgent");
+        research.vault.sellers = new address[](1);
+        research.vault.sellers[0] = model;
+        research.vault.prices = new uint256[](1);
+        research.vault.prices[0] = 3000;
+        research.treasury = makeAddr("deskTreasury");
+        research.seller = desk;
+    }
+
+    /// The research desk is a seller on the main vault and runs its own vault with its own agent,
+    /// treasury and seller set (here the same model seller, at its own price).
+    function test_deploy_researchVault_ownAgentTreasuryAndSellers() public {
+        (Deploy.VaultConfig memory main, Deploy.VaultConfig memory demo, Deploy.ResearchConfig memory research) = _researchSetup();
+        address treasury = makeAddr("treasury");
+        (RequestVault v,, RequestVault r) = new Deploy().deploy(
+            0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), treasury, 300, main, demo, research
+        );
+        assertTrue(address(r) != address(0) && address(r) != address(v));
+        assertEq(r.agent(), research.vault.agent);
+        assertEq(r.treasury(), research.treasury);
+        assertEq(v.treasury(), treasury);
+        assertEq(r.effectivePrice(main.sellers[0]), 3000); // the model seller, at the desk's own price
+        assertEq(v.effectivePrice(research.seller), 4000); // the desk sells to the main vault
+        assertEq(r.effectivePrice(research.seller), 0); // and can't pay itself from its own vault
+    }
+
+    function test_deploy_refusesResearchVaultSharingTheMainAgent() public {
+        (Deploy.VaultConfig memory main, Deploy.VaultConfig memory demo, Deploy.ResearchConfig memory research) = _researchSetup();
+        research.vault.agent = main.agent;
+        Deploy d = new Deploy();
+        vm.expectRevert(bytes("RESEARCH_AGENT must differ from AGENT and DEMO_AGENT"));
+        d.deploy(0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), makeAddr("treasury"), 300, main, demo, research);
+    }
+
+    function test_deploy_refusesResearchSellerNotListedOnTheMainVault() public {
+        (Deploy.VaultConfig memory main, Deploy.VaultConfig memory demo, Deploy.ResearchConfig memory research) = _researchSetup();
+        research.seller = makeAddr("someoneElse");
+        Deploy d = new Deploy();
+        vm.expectRevert(bytes("RESEARCH_SELLER must be one of SELLERS"));
+        d.deploy(0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), makeAddr("treasury"), 300, main, demo, research);
+    }
+
+    function test_deploy_refusesResearchVaultListingItsOwnSeller() public {
+        (Deploy.VaultConfig memory main, Deploy.VaultConfig memory demo, Deploy.ResearchConfig memory research) = _researchSetup();
+        research.vault.sellers[0] = research.seller;
+        Deploy d = new Deploy();
+        vm.expectRevert(bytes("RESEARCH_SELLERS must not include RESEARCH_SELLER"));
+        d.deploy(0x456569838f1d43009A91ebA4263147Afd7233483, makeAddr("owner"), makeAddr("treasury"), 300, main, demo, research);
+    }
 }
