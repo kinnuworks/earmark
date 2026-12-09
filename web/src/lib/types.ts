@@ -109,6 +109,8 @@ export type TimelineEvent =
       revenue: string;
       upstream: string;
       margin: string; // for a refund: the amount returned to the customer
+      price?: string; // the request's price, read back from the vault after it settled
+      maxUpstream?: string; // the most it allowed upstream, read back from the vault
       chargedSum: string;
       balanced: boolean; // revenue == upstream + margin and chargedSum == upstream
     }
@@ -247,6 +249,21 @@ export interface Ledger {
   children: LinkedRequest[];
   scannedFrom: number;
   scannedTo: number;
+}
+
+/** The newest request closed on the main vault in the last 1,000 blocks, read from its events. */
+export interface RecentRequest {
+  requestId: string;
+  block: number;
+  question?: string; // only when this server served it and it hashes to the on-chain prompt hash
+  promptHash?: string;
+  revenue: string;
+  upstream: string;
+  margin: string;
+  maxUpstream?: string;
+  openTx?: string;
+  openBlock?: number;
+  closeTx: string;
 }
 
 export const REFUSAL_REASONS = [

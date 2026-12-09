@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { NetworkInfo, TimelineEvent, UpstreamEvent } from "@/lib/types";
 import { AddrLink, Box, Money, TxLink } from "./bits";
+import { Markdown } from "./Markdown";
 
 export function Timeline({ events, network }: { events: TimelineEvent[]; network?: NetworkInfo }) {
   return (
@@ -62,7 +63,7 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
       return (
         <Box tone="good" testId="step-answer">
           <div className="font-medium">Answer</div>
-          <p className="mt-1 whitespace-pre-wrap text-sm">{e.text}</p>
+          <Markdown text={e.text} className="mt-1 text-sm" />
         </Box>
       );
     case "close":
@@ -79,6 +80,12 @@ function Step({ e, network }: { e: TimelineEvent; network?: NetworkInfo }) {
               </tr>
             </tbody>
           </table>
+          {e.kind === "closed" && e.price && e.maxUpstream && (
+            <p className="mt-1 text-sm" data-testid="pnl-explained">
+              The app set the price at <Money units={e.price} /> and allowed up to <Money units={e.maxUpstream} /> upstream. It spent{" "}
+              <Money units={e.upstream} />, so <Money units={e.margin} /> stays with the app.
+            </p>
+          )}
           <div className="mt-1 text-xs text-zinc-600" data-testid="pnl-balanced" data-balanced={String(e.balanced)}>
             {e.balanced
               ? "Adds up to the unit: revenue = upstream + margin, and the charges sum to the upstream cost."

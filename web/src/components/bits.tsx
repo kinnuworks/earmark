@@ -38,6 +38,18 @@ export function NetworkNote({ network }: { network?: NetworkInfo }) {
   );
 }
 
+/** What tUSD8 and Aevum are. The chain id comes from this deployment's config. */
+export function TokenNote({ chainId, isFork }: { chainId: number; isFork: boolean }) {
+  return (
+    <p className="text-xs text-zinc-500" data-testid="token-note">
+      tUSD8 is a test stablecoin on QDay&apos;s Aevum testnet (chain {chainId}).{" "}
+      {isFork
+        ? "Every payment here is a real transaction on a local fork of that testnet."
+        : "Every payment here is a real testnet transaction."}
+    </p>
+  );
+}
+
 export function Box({
   children,
   tone = "plain",
@@ -45,7 +57,7 @@ export function Box({
   attrs,
 }: {
   children: React.ReactNode;
-  tone?: "plain" | "good" | "bad" | "warn";
+  tone?: "plain" | "good" | "bad" | "warn" | "muted";
   testId?: string;
   attrs?: Record<`data-${string}`, string | undefined>;
 }) {
@@ -54,6 +66,7 @@ export function Box({
     good: "border-green-300 bg-green-50",
     bad: "border-red-300 bg-red-50",
     warn: "border-amber-300 bg-amber-50",
+    muted: "border-zinc-300 bg-zinc-100",
   };
   return (
     <div className={`rounded border p-3 ${tones[tone]}`} data-testid={testId} {...attrs}>

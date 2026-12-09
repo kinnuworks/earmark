@@ -1,5 +1,5 @@
 // Sample data for ?state= previews only. Every preview is labelled as sample data on screen.
-import type { Ledger, Quote, TimelineEvent, UiState } from "./types";
+import type { Ledger, Quote, RecentRequest, TimelineEvent, UiState } from "./types";
 
 const net = {
   label: "sample data",
@@ -65,8 +65,8 @@ export const sampleEvents: Record<UiState, TimelineEvent[]> = {
     research,
     upstream,
     buy3,
-    { type: "answer", text: "Sample answer: 100 USD is about 92 EUR at today's ECB reference rate (Frankfurter). The capital of Australia is Canberra." },
-    { type: "close", kind: "closed", txHash: tx(5), revenue: "20000", upstream: "7263", margin: "12737", chargedSum: "7263", balanced: true },
+    { type: "answer", text: "Sample answer: 100 USD is about **92 EUR** at today's ECB reference rate (Frankfurter). The capital of Australia is *Canberra*." },
+    { type: "close", kind: "closed", txHash: tx(5), revenue: "20000", upstream: "7263", margin: "12737", price: "20000", maxUpstream: "12000", chargedSum: "7263", balanced: true },
   ],
   refused: [
     pay,
@@ -91,6 +91,21 @@ export const sampleEvents: Record<UiState, TimelineEvent[]> = {
 };
 
 export const sampleNetwork = net;
+
+/** The "Last paid question" card in the idle preview. */
+export const sampleRecent: RecentRequest = {
+  requestId: rid,
+  block: 5,
+  question: sampleQuote.question,
+  promptHash: sampleQuote.promptHash,
+  revenue: "20000",
+  upstream: "7263",
+  margin: "12737",
+  maxUpstream: "12000",
+  openTx: tx(1),
+  openBlock: 1,
+  closeTx: tx(5),
+};
 
 // ---------------------------------------------------------------- ledger previews (?state= on /request/[id])
 

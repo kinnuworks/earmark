@@ -39,6 +39,7 @@ import { AppError, toAppError } from "./errors";
 import { assertRelayerGas, relay, vaultEvents } from "./relayer";
 import { signSellerCall } from "./sellerAuth";
 import { SELLER_TIMEOUT_MS, type SellerResponse } from "./sellers";
+import { rememberQuestion } from "./recent";
 import { parseWorkOrder, type WorkOrder } from "./workOrder";
 import { signQuote, verifyQuote } from "./quoteToken";
 
@@ -442,7 +443,7 @@ export class RequestSession {
       message: { requestId: this.id },
     });
     const { hash, receipt } = await relay({ functionName: "close", args: [this.id, sig] }, this.v.address);
-    this.emitSettlement("closed", hash, receipt);
+    await this.emitSettlement("closed", hash, receipt);
   }
 
   async refund() {
@@ -453,15 +454,17 @@ export class RequestSession {
       message: { requestId: this.id },
     });
     const { hash, receipt } = await relay({ functionName: "refund", args: [this.id, sig] }, this.v.address);
-    this.emitSettlement("refunded", hash, receipt);
+    await this.emitSettlement("refunded", hash, receipt);
   }
 
-  private emitSettlement(kind: "closed" | "refunded", hash: Hex, receipt: TransactionReceipt) {
+  private async emitSettlement(kind: "closed" | "refunded", hash: Hex, receipt: TransactionReceipt) {
     const ev = vaultEvents(receipt);
     if (kind === "closed") {
       const c = ev.find((e) => e.eventName === "Closed");
       if (!c) throw new AppError("chain", "close mined without a Closed event");
       const a = c.args as { revenue: bigint; upstreamCost: bigint; margin: bigint };
+      // the price and the upstream allowance, read back from the vault; left out if the read fails
+      const onchain = await getRequest(this.id, this.v.address).catch(() => undefined);
       this.emit({
         type: "close",
         kind,
@@ -469,6 +472,8 @@ export class RequestSession {
         revenue: a.revenue.toString(),
         upstream: a.upstreamCost.toString(),
         margin: a.margin.toString(),
+        price: onchain?.price.toString(),
+        maxUpstream: onchain?.maxUpstream.toString(),
         chargedSum: this.charged.toString(),
         balanced: a.revenue === a.upstreamCost + a.margin && this.charged === a.upstreamCost,
       });
@@ -588,6 +593,8 @@ export function textOf(content: Anthropic.ContentBlock[]): string {
 /** Runs one paid request end to end and streams every step. route "research" makes the agent use the research desk. */
 export async function runAsk(quote: Quote, origin: string, emit: Emit, payment?: CustomerPayment, route: AskRoute = "auto"): Promise<void> {
   const s = new RequestSession(quote, origin, emit, clients().main, payment);
+  // kept in memory so the home page can show this question once the request closes on chain
+  rememberQuestion(quote.requestId, quote.question);
   let final: UiState = "error";
   let opened = false;
   try {

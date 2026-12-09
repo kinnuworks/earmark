@@ -169,13 +169,17 @@ export function servedVault(address?: string): Vault {
   throw new AppError("bad-input", "Sellers only serve the main vault and the research desk's vault", 400);
 }
 
+/** True when this deployment runs on a local fork, not the public testnet. */
+export function isForkNetwork(): boolean {
+  return /fork/i.test(env.networkLabel()) || /127\.0\.0\.1|localhost/.test(env.rpcUrl());
+}
+
 export function network(vault: Address = env.vault()): NetworkInfo {
-  const label = env.networkLabel();
   return {
-    label,
+    label: env.networkLabel(),
     chainId: env.chainId(),
     explorer: env.explorer(),
-    isFork: /fork/i.test(label) || /127\.0\.0\.1|localhost/.test(env.rpcUrl()),
+    isFork: isForkNetwork(),
     vault,
     token: env.token(),
   };

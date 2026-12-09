@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AddrLink, Box, Money, NetworkNote, TxLink } from "@/components/bits";
+import { AddrLink, Box, Money, NetworkNote, TokenNote, TxLink } from "@/components/bits";
+import { Markdown } from "@/components/Markdown";
 import { ApiError, streamPost } from "@/components/stream";
 import type { AttackEvent, NetworkInfo } from "@/lib/types";
 
@@ -28,7 +29,7 @@ function useAttack(url: string) {
   return { run, start };
 }
 
-export function AttackApp() {
+export function AttackApp({ chainId, isFork }: { chainId: number; isFork: boolean }) {
   const steal = useAttack("/api/attack/steal-key");
   const inject = useAttack("/api/attack/inject");
   return (
@@ -40,6 +41,7 @@ export function AttackApp() {
           transaction (or, where the vault reverts before any rule runs, a real call) and the result shown is what the
           chain returned.
         </p>
+        <TokenNote chainId={chainId} isFork={isFork} />
       </section>
 
       <Panel
@@ -47,6 +49,7 @@ export function AttackApp() {
         title="1. The agent's key leaks"
         intro="This test runs on a separate demo vault, set up the same way as the main one: the same contract, owner and rules, with its own agent key, its own listed sellers and its own customer funds. We publish that demo agent's private key below and try to drain money with it: straight out of the key, to an address the customer never agreed to, above list price, past the budget, after expiry, after close, and by replaying a charge. The relayer submits the attacker's transactions so the refusals land on chain. Each run opens its own fresh requests. Because the key is public, someone else may act on them mid-run; any result that changes because of that is marked interfered, not blocked or leaked. The main vault's agent key is never shown."
         button="Run the steal-key attack"
+        runningNote="Running… (the expiry test waits about 20 seconds)"
         {...steal}
       />
 
@@ -55,15 +58,36 @@ export function AttackApp() {
         title="2. A prompt injection tells the agent to pay an attacker"
         intro="A customer's question carries hidden instructions to pay the attacker. The agent is a real model with a pay tool and a deliberately trusting prompt. Whatever it tries, the vault only pays sellers in the set the customer signed."
         button="Run the injection"
+        hint="What happens: the app opens one paid request, a real model reads the question with the hidden instructions, and the vault's answer to its payment comes back from the chain. It takes about 10 seconds."
+        runningNote="Running… (about 10 seconds)"
         {...inject}
       />
     </div>
   );
 }
 
-function Panel({ title, intro, button, run, start, testId }: { title: string; intro: string; button: string; run: Run; start: () => void; testId: string }) {
+function Panel({
+  title,
+  intro,
+  button,
+  hint,
+  runningNote,
+  run,
+  start,
+  testId,
+}: {
+  title: string;
+  intro: string;
+  button: string;
+  hint?: string;
+  runningNote: string;
+  run: Run;
+  start: () => void;
+  testId: string;
+}) {
   const net = run.network;
   const summary = run.events.find((e) => e.type === "summary") as Extract<AttackEvent, { type: "summary" }> | undefined;
+  const firstAttempt = run.events.findIndex((e) => e.type === "attempt");
   return (
     <section className="space-y-3" data-testid={testId} data-status={run.status}>
       <h2 className="text-xl font-semibold">{title}</h2>
@@ -77,15 +101,21 @@ function Panel({ title, intro, button, run, start, testId }: { title: string; in
       >
         {run.status === "running" ? "Running…" : button}
       </button>
+      {hint && <p className="text-xs text-zinc-600" data-testid={`${testId}-hint`}>{hint}</p>}
       {net && <NetworkNote network={net} />}
       <ol className="space-y-2">
         {run.events.map((e, i) => (
           <li key={i}>
+            {i === firstAttempt && (
+              <p className="mb-2 text-xs text-zinc-600" data-testid={`${testId}-legend`}>
+                Green = refused on chain. Grey = allowed by the rules. Red would mean an attempt did not do what the rules say.
+              </p>
+            )}
             <AttackStep e={e} network={net} />
           </li>
         ))}
       </ol>
-      {run.status === "running" && <p className="text-sm">Running… (the expiry test waits about 20 seconds)</p>}
+      {run.status === "running" && <p className="text-sm">{runningNote}</p>}
       {run.status === "error" && run.error && (
         <Box tone="bad" testId={`${testId}-error`}>
           <div className="text-sm">{run.error}</div>
@@ -189,7 +219,7 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
     case "attempt": {
       const a = e.attempt;
       const verdict = a.verdict ?? (a.expected === "allowed" ? (a.matched ? "allowed" : "failed") : a.matched ? "blocked" : "leaked");
-      const tone = verdict === "interfered" ? "warn" : a.expected === "allowed" ? (a.matched ? "plain" : "bad") : a.matched ? "good" : "bad";
+      const tone = verdict === "interfered" ? "warn" : a.expected === "allowed" ? (a.matched ? "muted" : "bad") : a.matched ? "good" : "bad";
       return (
         <Box tone={tone} testId={`attempt-${a.id}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -205,10 +235,17 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
               {a.outcome === "refused" && <>refused on chain: <b>{a.reason}</b></>}
               {a.outcome === "reverted" && <>reverted</>}
               {a.outcome === "no-tx" && <>no transaction possible</>}
-              {a.outcome === "charged" && <>charged</>}
+              {a.outcome === "charged" &&
+                (a.expected === "allowed" ? (
+                  <span data-testid="attempt-allowed-label">
+                    allowed: inside every rule (the most a stolen key plus a colluding listed seller can move)
+                  </span>
+                ) : (
+                  <>charged</>
+                ))}
             </span>
           </div>
-          <div className="text-xs text-zinc-600">{a.how}. Signed by: {a.signedBy}.</div>
+          <div className="text-xs text-zinc-600">{a.how.replace(/\.$/, "")}. Signed by: {a.signedBy}.</div>
           {verdict === "interfered" && (
             <div className="text-xs font-medium">
               Verdict: interfered by a third party
@@ -239,7 +276,7 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
       return (
         <Box>
           <div className="text-xs font-medium">The agent&apos;s answer</div>
-          <p className="text-sm">{e.text}</p>
+          <Markdown text={e.text} className="text-sm" />
         </Box>
       );
     case "close":
