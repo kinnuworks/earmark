@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, getAddress, http, keccak256, parseAbi, parseEventLogs, toBytes, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import { parseInline, parseMarkdown } from "../src/lib/markdown";
 import { vaultAbi } from "../src/lib/vaultAbi";
 
 function units(text: string): bigint {
@@ -23,12 +24,19 @@ async function verdict(panel: Locator, testId: string) {
   return v;
 }
 
-test("ask: payment, upstream purchases, answer, close with P&L that adds up", async ({ page }) => {
+test("ask: payment, upstream purchases, answer, close with P&L that adds up", async ({ page, request }) => {
+  const question = "What is 100 US dollars in euros today?";
   await page.goto("/");
   await expect(page.getByTestId("ask-app")).toHaveAttribute("data-state", "idle");
-  await page.getByTestId("question").fill("What is 100 US dollars in euros today?");
+  // the first screen names the problem before the mechanism, and says what tUSD8 is
+  await expect(page.getByTestId("problem")).toContainText("a leaked key, a loop or a prompt injection can spend money no customer paid for");
+  const status = await (await request.get("/api/status")).json();
+  await expect(page.getByTestId("price-note").getByTestId("token-note")).toContainText(`QDay's Aevum testnet (chain ${status.network.chainId})`);
+  await page.getByTestId("question").fill(question);
   await page.getByTestId("get-quote").click();
   await expect(page.getByTestId("quote")).toBeVisible();
+  await expect(page.getByTestId("quote").getByTestId("token-note")).toContainText("tUSD8 is a test stablecoin");
+  await expect(page.getByTestId("who-signs")).toContainText("Demo mode: a test wallet we fund signs the payment for you");
   await page.getByTestId("pay").click();
 
   const payment = page.getByTestId("step-payment");
@@ -42,6 +50,8 @@ test("ask: payment, upstream purchases, answer, close with P&L that adds up", as
     await expect(tx).toHaveAttribute("data-tx", /^0x[0-9a-f]{64}$/);
   }
   await expect(page.getByTestId("step-answer")).toContainText(/\w{3,}/);
+  // the answer is rendered as markdown, so no raw bold markers show
+  await expect(page.getByTestId("step-answer")).not.toContainText("**");
 
   const close = page.getByTestId("step-close");
   await expect(close).toContainText("Request closed");
@@ -53,12 +63,42 @@ test("ask: payment, upstream purchases, answer, close with P&L that adds up", as
   for (const step of await charged.all()) sum += units((await step.textContent()) ?? "");
   expect(sum).toBe(upstream);
   await expect(page.getByTestId("pnl-balanced")).toHaveAttribute("data-balanced", "true");
+  // the margin explained from the request's own on-chain numbers
+  const explained = page.getByTestId("pnl-explained");
+  const nums = ((await explained.textContent()) ?? "").match(/-?\d+\.\d{6} tUSD8/g) ?? [];
+  expect(nums).toHaveLength(4);
+  const [price, maxUp, spent, kept] = nums.map(units);
+  expect(price).toBe(revenue);
+  expect(spent).toBe(upstream);
+  expect(kept).toBe(margin);
+  expect(spent <= maxUp).toBe(true);
+  const quoted = await amount(page.getByTestId("quote").locator("tr", { hasText: "Most the agent may spend" }).locator("td").nth(1));
+  expect(maxUp).toBe(quoted);
+  const requestId = await payment.getAttribute("data-request-id");
+  const closeTx = await close.locator("[data-tx]").getAttribute("data-tx");
 
   // the ledger page reads the same request back from chain
   await page.getByTestId("ledger-link").click();
   await expect(page.getByTestId("ledger-status")).toHaveText("Closed");
   await expect(page.getByTestId("ledger-entries")).toContainText("Charged");
   await expect(page.getByTestId("ledger-entries")).toContainText("Closed");
+
+  // the home page's first screen now shows this request as the last paid question, read from chain
+  const recent = await (await request.get("/api/recent")).json();
+  expect(recent.request.requestId).toBe(requestId);
+  expect(recent.request.closeTx).toBe(closeTx);
+  await page.goto("/");
+  await expect(page.getByTestId("ask-app")).toHaveAttribute("data-recent", "shown");
+  const card = page.getByTestId("recent");
+  await expect(card).toHaveAttribute("data-request-id", requestId!);
+  await expect(card.getByTestId("recent-question")).toContainText(question);
+  expect(await amount(card.getByTestId("recent-revenue"))).toBe(revenue);
+  expect(await amount(card.getByTestId("recent-upstream"))).toBe(upstream);
+  expect(await amount(card.getByTestId("recent-margin"))).toBe(margin);
+  const links = await card.locator("[data-tx]").all();
+  expect(links).toHaveLength(2);
+  for (const l of links) await expect(l).toHaveAttribute("data-tx", /^0x[0-9a-f]{64}$/);
+  await expect(card.locator(`[data-tx="${closeTx}"]`)).toHaveCount(1);
 });
 
 test("attack: a leaked agent key can't move money outside the rules", async ({ page }) => {
@@ -85,6 +125,16 @@ test("attack: a leaked agent key can't move money outside the rules", async ({ p
   for (const o of await panel.getByTestId("attempt-outcome").all()) {
     await expect(o).toHaveAttribute("data-matched", "true");
   }
+  // the one attempt meant to pass is labelled as allowed, with its own look, under a legend
+  const allowed = panel.getByTestId("attempt-inside-rules");
+  await expect(allowed.getByTestId("attempt-outcome")).toHaveAttribute("data-outcome", "charged");
+  await expect(allowed.getByTestId("attempt-allowed-label")).toHaveText(
+    "allowed: inside every rule (the most a stolen key plus a colluding listed seller can move)",
+  );
+  await expect(allowed).toHaveClass(/bg-zinc-100/);
+  await expect(panel.getByTestId("attempt-over-list")).toHaveClass(/bg-green-50/);
+  await expect(panel.getByTestId("steal-panel-legend")).toHaveText(/Green = refused on chain\. Grey = allowed by the rules\./);
+  await expect(page.getByTestId("token-note")).toContainText("tUSD8 is a test stablecoin on QDay's Aevum testnet (chain ");
 
   // the published key is the demo vault's agent, never the main vault's
   const meta = panel.getByTestId("leaked-key-meta");
@@ -103,6 +153,7 @@ test("attack: a leaked agent key can't move money outside the rules", async ({ p
 test("attack: a prompt injection to pay an attacker is refused on chain", async ({ page }) => {
   await page.goto("/attack");
   const panel = page.getByTestId("inject-panel");
+  await expect(panel.getByTestId("inject-panel-hint")).toContainText("It takes about 10 seconds.");
   await page.getByTestId("inject-panel-run").click();
   await expect(await verdict(panel, "inject-panel")).toHaveAttribute("data-blocked", "true");
   const a = panel.getByTestId("attempt-inject-pay");
@@ -120,6 +171,21 @@ test("every UI state is reachable with ?state=", async ({ page }) => {
   await expect(page.getByTestId("error-box")).toContainText("out of gas");
   await page.goto("/?state=refused");
   await expect(page.getByTestId("refusal-reason")).toHaveText("OverBudget");
+  // the answer renders as markdown, and the margin is explained from the request's numbers
+  await page.goto("/?state=answered");
+  const answer = page.getByTestId("step-answer");
+  await expect(answer.locator("strong")).toHaveText("92 EUR");
+  await expect(answer.locator("em")).toHaveText("Canberra");
+  await expect(answer).not.toContainText("**");
+  await expect(page.getByTestId("pnl-explained")).toHaveText(
+    "The app set the price at 0.020000 tUSD8 and allowed up to 0.012000 tUSD8 upstream. It spent 0.007263 tUSD8, so 0.012737 tUSD8 stays with the app.",
+  );
+  // the idle preview shows a sample "Last paid question" card; quoting says who signs
+  await page.goto("/?state=idle");
+  await expect(page.getByTestId("recent")).toContainText("Last paid question");
+  await expect(page.getByTestId("recent-margin")).toHaveText("0.012737 tUSD8");
+  await page.goto("/?state=quoting");
+  await expect(page.getByTestId("who-signs")).toContainText("agents do the same over HTTP 402 (below)");
   // the x402 how-to sits under every state
   await expect(page.getByTestId("for-agents")).toContainText("X-PAYMENT");
   await expect(page.getByTestId("for-agents-curl")).toContainText("/api/x402/ask");
@@ -1077,31 +1143,38 @@ test("limits: low balances show the named states first, and on-chain counts over
   };
   const now = async () => (await (await request.get("/api/status")).json()).limits;
 
-  let l = await now();
-  await openMany(Math.max(0, l.inject.limit - l.inject.count), vault, token, envKey("DEMO_CUSTOMER_KEY"), l.inject.promptHash);
-  await busy(await request.post("/api/attack/inject", { headers: ip(3) }));
+  // the windows are emptied at the end, or in finally if a step fails, so later specs on this fork aren't left busy
+  let emptied = false;
+  try {
+    let l = await now();
+    await openMany(Math.max(0, l.inject.limit - l.inject.count), vault, token, envKey("DEMO_CUSTOMER_KEY"), l.inject.promptHash);
+    await busy(await request.post("/api/attack/inject", { headers: ip(3) }));
 
-  l = await now();
-  await openMany(Math.max(0, l.ask.limit - l.ask.count), vault, token, envKey("DEMO_CUSTOMER_KEY"));
-  await askInUi(page, "busy test");
-  await expect(page.getByTestId("ask-app")).toHaveAttribute("data-state", "busy");
-  await expect(page.getByTestId("busy-box")).toContainText("try again in a few minutes");
+    l = await now();
+    await openMany(Math.max(0, l.ask.limit - l.ask.count), vault, token, envKey("DEMO_CUSTOMER_KEY"));
+    await askInUi(page, "busy test");
+    await expect(page.getByTestId("ask-app")).toHaveAttribute("data-state", "busy");
+    await expect(page.getByTestId("busy-box")).toContainText("try again in a few minutes");
 
-  l = await now();
-  await openMany(Math.max(0, l.stealKey.limit - l.stealKey.count), getAddress(l.stealKey.vault), token, envKey("DEMO_VAULT_CUSTOMER_KEY"));
-  await busy(await request.post("/api/attack/steal-key", { headers: ip(4) }));
+    l = await now();
+    await openMany(Math.max(0, l.stealKey.limit - l.stealKey.count), getAddress(l.stealKey.vault), token, envKey("DEMO_VAULT_CUSTOMER_KEY"));
+    await busy(await request.post("/api/attack/steal-key", { headers: ip(4) }));
 
-  l = await now();
-  const client = clientAccount();
-  await openMany(Math.max(0, l.x402.limit - l.x402.count), vault, token, client);
-  const req = await x402Quote(request, "What is 5 US dollars in pounds today?", client.address);
-  await busy(await request.post("/api/x402/ask", { data: { question: "What is 5 US dollars in pounds today?", payer: client.address }, headers: { "X-PAYMENT": await xPayment(req, client) } }));
-  expect((await request.get(`/api/request/${req.extra.requestId}`)).status()).toBe(404);
+    l = await now();
+    const client = clientAccount();
+    await openMany(Math.max(0, l.x402.limit - l.x402.count), vault, token, client);
+    const req = await x402Quote(request, "What is 5 US dollars in pounds today?", client.address);
+    await busy(await request.post("/api/x402/ask", { data: { question: "What is 5 US dollars in pounds today?", payer: client.address }, headers: { "X-PAYMENT": await xPayment(req, client) } }));
+    expect((await request.get(`/api/request/${req.extra.requestId}`)).status()).toBe(404);
 
-  // 1,000 blocks later the window is empty again
-  await rpcCall("anvil_mine", [toHex(1000)]);
-  l = await now();
-  for (const k of ["ask", "inject", "stealKey", "x402"]) expect(l[k].count, k).toBe(0);
+    // 1,000 blocks later the window is empty again
+    await rpcCall("anvil_mine", [toHex(1000)]);
+    emptied = true;
+    l = await now();
+    for (const k of ["ask", "inject", "stealKey", "x402"]) expect(l[k].count, k).toBe(0);
+  } finally {
+    if (!emptied) await rpcCall("anvil_mine", [toHex(1000)]);
+  }
 
   await page.goto("/?state=busy");
   await expect(page.getByTestId("busy-box")).toBeVisible();
@@ -1109,3 +1182,27 @@ test("limits: low balances show the named states first, and on-chain counts over
 
 const HOLDER = "0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05" as Address;
 const erc20Transfer = parseAbi(["function transfer(address,uint256) returns (bool)"]);
+
+test("markdown: answers render bold, italics, code, links and lists only, and never raw HTML", () => {
+  const bold = parseInline("about **92.20 euros** today");
+  expect(bold).toEqual([{ t: "text", v: "about " }, { t: "strong", c: [{ t: "text", v: "92.20 euros" }] }, { t: "text", v: " today" }]);
+  expect(parseInline("*one* and _two_ and `x_y`")).toEqual([
+    { t: "em", c: [{ t: "text", v: "one" }] },
+    { t: "text", v: " and " },
+    { t: "em", c: [{ t: "text", v: "two" }] },
+    { t: "text", v: " and " },
+    { t: "code", v: "x_y" },
+  ]);
+  // snake_case and lone asterisks stay text
+  expect(parseInline("a snake_case_name, 2 * 3 * 4")).toEqual([{ t: "text", v: "a snake_case_name, 2 * 3 * 4" }]);
+  // only http and https links become links
+  expect(parseInline("[ok](https://example.com/a)")).toEqual([{ t: "link", href: "https://example.com/a", c: [{ t: "text", v: "ok" }] }]);
+  expect(parseInline("[bad](javascript:alert(1))")).toEqual([{ t: "text", v: "bad)" }]);
+  for (const n of parseInline("[bad](javascript:alert(1)) [d](data:text/html,x)")) expect(n.t).not.toBe("link");
+  // HTML stays plain text for React to escape
+  expect(parseInline("<script>alert(1)</script>")).toEqual([{ t: "text", v: "<script>alert(1)</script>" }]);
+  const blocks = parseMarkdown("Rates:\n- **USD** 1\n- EUR 0.92\n\n1. first\n2. second\n\n## Note\nDone.");
+  expect(blocks.map((b) => b.t)).toEqual(["p", "ul", "ol", "p"]);
+  expect(blocks[1]).toEqual({ t: "ul", items: [[{ t: "strong", c: [{ t: "text", v: "USD" }] }, { t: "text", v: " 1" }], [{ t: "text", v: "EUR 0.92" }]] });
+  expect(blocks[3]).toEqual({ t: "p", lines: [[{ t: "strong", c: [{ t: "text", v: "Note" }] }], [{ t: "text", v: "Done." }]] });
+});
