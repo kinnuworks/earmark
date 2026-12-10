@@ -4,13 +4,13 @@ Earmark lets an AI app's agent spend only the money a customer paid for the requ
 
 It needs Aevum because tUSD8 supports EIP-3009, so the customer's one signature both pays and opens a budget bound to that single request, and Aevum is built for agents that pay per request.
 
-![Earmark: one paid question opens a budget, the agent buys from listed sellers, the request closes]({{DEMO_GIF}})
+![Earmark: one paid question opens a budget, the agent buys from listed sellers, the request closes](docs/demo.gif)
 
-Live app: {{LIVE_URL}}
+Live app: https://earmark-eosin.vercel.app
 
 Try it in 30 seconds:
 
-1. Open {{LIVE_URL}}, type a question (or pick an example), get a quote and pay 0.02 tUSD8. A demo customer we fund signs for you, so you need no wallet. Each step of the request appears with its Aevum transaction.
+1. Open https://earmark-eosin.vercel.app, type a question (or pick an example), get a quote and pay 0.02 tUSD8. A demo customer we fund signs for you, so you need no wallet. Each step of the request appears with its Aevum transaction.
 2. Open Break test in the top bar and run the steal-key attack. The page shows the private key of a demo agent, tries to spend with it, and lists each attempt with the reason the vault refused it.
 3. Click any transaction link to check it on the Aevum explorer.
 
@@ -35,8 +35,8 @@ An AI app's agent usually spends from a funded API key or wallet that no custome
 
 ## Check it yourself
 
-- The main vault on the explorer: https://explorer-test.qday.info/address/{{VAULT_ADDR}}. The demo vault behind the break test: https://explorer-test.qday.info/address/{{DEMO_VAULT_ADDR}}. The research desk's vault: https://explorer-test.qday.info/address/{{RESEARCH_VAULT_ADDR}}. All three were deployed from commit {{DEPLOY_COMMIT}}.
-- One request, step by step: the payment that opened it (https://explorer-test.qday.info/tx/{{TX_PAY}}), a charge paid to a seller (https://explorer-test.qday.info/tx/{{TX_CHARGE}}), a charge the vault refused (https://explorer-test.qday.info/tx/{{TX_REFUSED}}) and the close (https://explorer-test.qday.info/tx/{{TX_CLOSE}}).
+- The main vault on the explorer: https://explorer-test.qday.info/address/0xBBDd9CAEE317e09a5247e89120C22cF22933517d. The demo vault behind the break test: https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3. The research desk's vault: https://explorer-test.qday.info/address/0x8420fB13dbf0b35067ceF9a95861300cD0B08957. All three were deployed from commit c35499ee87d08efb13fed9099f0a55a8e3902c34.
+- Every request on the main vault, with its payment, each charge, each refusal and the close, is on the vault's explorer page above.
 - Re-read every request from the public RPC, with no key. It checks that price = upstream + margin + refund to the unit, that every event matches its tUSD8 transfer, and that no vault paid the attacker:
 
   ```sh
@@ -44,7 +44,7 @@ An AI app's agent usually spends from a funded API key or wallet that no custome
   node evidence/verify.mjs --rpc https://rpc-test.qday.info --deployments deployments/aevum-testnet.json --out evidence/onchain
   ```
 
-  Last result: {{VERIFY_SUMMARY}}
+  The last run's output is in [evidence/onchain/verify.md](evidence/onchain/verify.md).
 
 ## Evidence
 
