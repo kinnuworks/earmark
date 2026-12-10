@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Judge-facing images</title>
+<!--
+  Gallery thumbnail, README hero, GitHub social preview and Open Graph image,
+  drawn with the app's own tokens so they look like the same product.
+
+  1. Copy this file to design/surfaces.html in the project.
+  2. Point the three stylesheet links at the files the app loads, and paste
+     the design's font <link> tags where marked.
+  3. Replace Earmark, Agents spend only what was paid for. and the screenshot path. The words come from the
+     design brief; the screenshot is the real product at its result state,
+     cropped to the product window:
+     node shoot.mjs shot "<url>?state=result" design/shots/result-crop.png --selector "<product window>"
+     The screenshot already carries the product's own window chrome, so the
+     stage below adds none. If your screenshot is a bare app with no window,
+     add class "framed" to each .s-stage to give it the design's window frame.
+  4. Optional: set --surface-bg to a generated background image.
+  5. Render with the screenshot script:
+     node <path to shoot.mjs> surfaces design/surfaces.html design/out
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Hanken+Grotesk:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>:root{--font-a:"Archivo Black";--font-c:"Archivo Black";--font-c2:"Hanken Grotesk";--font-m:"IBM Plex Mono";}</style>
+<link rel="stylesheet" href="../web/src/styles/design/base.css">
+<link rel="stylesheet" href="../web/src/styles/design/theme.css">
+<link rel="stylesheet" href="../web/src/styles/design/components.css">
+<style>
+  body { padding: 40px; background: #777; display: grid; gap: 40px; justify-content: start; }
+  [data-surface] {
+    position: relative; overflow: hidden; isolation: isolate;
+    background-color: #132618; --ink: #f3ede4; --ink-2: #55dd4a;
+    background-image: var(--surface-bg, var(--bg-pattern));
+    background-size: var(--surface-bg-size, var(--bg-size));
+    background-position: center;
+    color: var(--ink);
+  }
+  .s-name {
+    font-family: var(--font-display); font-weight: var(--weight-display);
+    letter-spacing: var(--track-display); text-transform: var(--display-case);
+    line-height: 0.95; color: var(--ink); margin: 0;
+  }
+  .s-tag { font-family: var(--font-display); text-transform: uppercase; color: var(--ink-2); line-height: 1.05; position: relative; z-index: 1; margin: 0; max-width: 18ch; }
+  .s-shot { display: block; width: 100%; height: auto; }
+  .s-stage { position: absolute; overflow: hidden; border: 3px solid #122315; border-radius: 10px; background: #fbf8f3; box-shadow: 0 0 0 3px #f3ede4; height: max-content; }
+  [data-surface]::before { content: ""; position: absolute; inset: auto 0 0 0; height: 70%; background: url(../web/public/design/poster.webp) center bottom / cover no-repeat; z-index: -1; }
+  .s-stage.framed { background: var(--sheet); border: var(--border-w) solid var(--frame-line); border-radius: var(--r-window); box-shadow: var(--shadow-window); }
+
+  /* Gallery thumbnail, 3:2. Name stays readable at 320 px wide. */
+  .thumb { width: 1500px; height: 1000px; }
+  .thumb .s-copy { position: absolute; left: 72px; top: 56px; right: 72px; display: grid; gap: 14px; }
+  .thumb .s-name { font-size: 112px; }
+  .thumb .s-tag { font-size: 44px; max-width: none; }
+  .thumb .s-stage { left: 190px; right: 190px; top: 300px; }
+
+  /* README hero and social previews, 2:1. Words left, product right. */
+  .wide .s-copy { position: absolute; display: grid; gap: 28px; align-content: center; }
+  .wide .s-stage { top: 50%; transform: translateY(-50%); }
+  .hero { width: 1600px; height: 800px; }
+  .hero .s-copy { left: 80px; top: 0; bottom: 0; width: 520px; }
+  .hero .s-name { font-size: 104px; }
+  .hero .s-tag { font-size: 40px; }
+  .hero .s-stage { left: 700px; right: 70px; }
+  .social { width: 1280px; height: 640px; }
+  .social .s-copy { left: 64px; top: 0; bottom: 0; width: 440px; }
+  .social .s-name { font-size: 72px; }
+  .social .s-tag { font-size: 34px; }
+  .social .s-stage { left: 560px; right: 56px; }
+  .og { width: 1200px; height: 630px; }
+  .og .s-copy { left: 60px; top: 0; bottom: 0; width: 410px; }
+  .og .s-name { font-size: 66px; }
+  .og .s-tag { font-size: 32px; }
+  .og .s-stage { left: 520px; right: 52px; }
+  .wide .s-copy { align-content: start; top: 72px !important; bottom: auto !important; }
+  .wide::before { height: 52% !important; }
+  .wide .s-stage { top: 72px; transform: none; }
+</style>
+</head>
+<body>
+
+<section data-surface="thumbnail" class="thumb">
+  <div class="s-copy">
+    <h1 class="s-name">Earmark</h1>
+    <p class="s-tag">Agents spend only what was paid for.</p>
+  </div>
+  <div class="s-stage"><img class="s-shot" src="shots/result-crop.png" alt="Earmark: the last paid question, with revenue, upstream cost and margin read from the chain"></div>
+</section>
+
+<section data-surface="readme-hero" class="wide hero">
+  <div class="s-copy">
+    <h1 class="s-name">Earmark</h1>
+    <p class="s-tag">Agents spend only what was paid for.</p>
+  </div>
+  <div class="s-stage"><img class="s-shot" src="shots/result-crop.png" alt="Earmark: the last paid question, with revenue, upstream cost and margin read from the chain"></div>
+</section>
+
+<section data-surface="social-github" class="wide social">
+  <div class="s-copy">
+    <h1 class="s-name">Earmark</h1>
+    <p class="s-tag">Agents spend only what was paid for.</p>
+  </div>
+  <div class="s-stage"><img class="s-shot" src="shots/result-crop.png" alt="Earmark: the last paid question, with revenue, upstream cost and margin read from the chain"></div>
+</section>
+
+<section data-surface="social-og" class="wide og">
+  <div class="s-copy">
+    <h1 class="s-name">Earmark</h1>
+    <p class="s-tag">Agents spend only what was paid for.</p>
+  </div>
+  <div class="s-stage"><img class="s-shot" src="shots/result-crop.png" alt="Earmark: the last paid question, with revenue, upstream cost and margin read from the chain"></div>
+</section>
+
+</body>
+</html>

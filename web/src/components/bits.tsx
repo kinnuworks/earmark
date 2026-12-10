@@ -62,14 +62,14 @@ export function Box({
   attrs?: Record<`data-${string}`, string | undefined>;
 }) {
   const tones = {
-    plain: "border-zinc-200",
-    good: "border-green-300 bg-green-50",
-    bad: "border-red-300 bg-red-50",
-    warn: "border-amber-300 bg-amber-50",
-    muted: "border-zinc-300 bg-zinc-100",
+    plain: " border-zinc-200",
+    good: " em-box--good border-green-300 bg-green-50",
+    bad: " em-box--bad border-red-300 bg-red-50",
+    warn: " em-box--warn border-amber-300 bg-amber-50",
+    muted: " em-box--muted border-zinc-300 bg-zinc-100",
   };
   return (
-    <div className={`rounded border p-3 ${tones[tone]}`} data-testid={testId} {...attrs}>
+    <div className={`em-box rounded border p-3${tones[tone]}`} data-testid={testId} data-tone={tone} {...attrs}>
       {children}
     </div>
   );

@@ -5,7 +5,7 @@ import { Markdown } from "./Markdown";
 
 export function Timeline({ events, network }: { events: TimelineEvent[]; network?: NetworkInfo }) {
   return (
-    <ol className="space-y-2" data-testid="timeline">
+    <ol className="em-timeline" data-testid="timeline">
       {events.map((e, i) => (
         <li key={i}>
           <Step e={e} network={network} />

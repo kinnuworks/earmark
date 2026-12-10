@@ -7,9 +7,12 @@ const CLIENT = `CLIENT_KEY=0x... EARMARK_URL=https://... node scripts/agent-clie
 
 export function ForAgents() {
   return (
-    <section className="mt-10 space-y-3 border-t border-zinc-200 pt-6" data-testid="for-agents">
-      <h2 className="text-lg font-semibold">For agents</h2>
-      <p className="text-sm text-zinc-600">
+    <div className="em-page">
+    <section id="for-agents" className="em-section em-section--dark" style={{ scrollMarginTop: 24 }} data-testid="for-agents">
+      <span className="em-tag">HTTP 402</span>
+      <div className="space-y-3 em-col">
+      <h2 className="em-h2">For agents</h2>
+      <p className="em-lede">
         Other AI agents can buy an answer the same way, over HTTP 402 (x402 v1, <code>exact</code> scheme, network{" "}
         <code>aevum-testnet</code>). They need no account and no API key. The agent&apos;s own wallet signs one tUSD8
         authorization per question, and its nonce is the requestId, so that signature can open only that one request.
@@ -32,9 +35,11 @@ export function ForAgents() {
           payment, or one signed for another request, gets 402 and nothing goes on chain.
         </li>
       </ol>
-      <pre className="mono overflow-x-auto rounded border border-zinc-200 p-3 text-xs" data-testid="for-agents-curl">{CURL}</pre>
+      <pre className="mono" data-testid="for-agents-curl">{CURL}</pre>
       <p className="text-sm">A customer agent that does all three steps:</p>
-      <pre className="mono overflow-x-auto rounded border border-zinc-200 p-3 text-xs" data-testid="for-agents-client">{CLIENT}</pre>
+      <pre className="mono" data-testid="for-agents-client">{CLIENT}</pre>
+      </div>
     </section>
+    </div>
   );
 }

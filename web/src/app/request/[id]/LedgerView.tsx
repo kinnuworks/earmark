@@ -36,7 +36,7 @@ export function LedgerView() {
   const exportUrl = (format: string) => `/api/request/${ledger?.requestId}/export?format=${format}${b ? `&b=${encodeURIComponent(b)}` : ""}`;
 
   return (
-    <div className="space-y-4" data-testid="ledger" data-state={state}>
+    <div className="em-page"><div className="em-col space-y-4" style={{ paddingBlock: 48 }} data-testid="ledger" data-state={state}>
       {isPreview && (
         <Box tone="warn">
           <span className="text-sm">
@@ -44,7 +44,7 @@ export function LedgerView() {
           </span>
         </Box>
       )}
-      <h1 className="text-2xl font-semibold">Request ledger</h1>
+      <h1 className="em-h2">Request ledger</h1>
       {ledger && <p className="text-sm" data-testid="ledger-app">{ledger.app}</p>}
       <p className="mono break-all text-xs">{ledger?.requestId ?? id}</p>
       {error && !isPreview && <Box tone="bad">{error}</Box>}
@@ -54,7 +54,7 @@ export function LedgerView() {
           <NetworkNote network={net} />
           {ledger.parent && <Parent p={ledger.parent} />}
           <Box>
-            <table className="text-sm">
+            <table className="em-ledger">
               <tbody>
                 <tr><td className="pr-4">Status on chain</td><td data-testid="ledger-status">{ledger.onchain.status}</td></tr>
                 <tr><td className="pr-4">Customer</td><td><AddrLink addr={ledger.onchain.customer} network={net} /></td></tr>
@@ -74,7 +74,7 @@ export function LedgerView() {
           )}
           {ledger.children.length > 0 && (
             <section className="space-y-2">
-              <h2 className="text-lg font-semibold">Requests this request paid for</h2>
+              <h2 className="em-h3">Requests this request paid for</h2>
               {ledger.children.map((c) => <Child key={c.requestId} c={c} network={net} />)}
             </section>
           )}
@@ -91,10 +91,10 @@ export function LedgerView() {
               <span className="text-xs text-zinc-500">Built only from the vault&apos;s events below.</span>
             </div>
           )}
-          <h2 className="text-lg font-semibold">Vault events for this request</h2>
-          <table className="w-full text-left text-sm" data-testid="ledger-entries">
+          <h2 className="em-h3">Vault events for this request</h2>
+          <table className="em-ledger em-ledger--events" data-testid="ledger-entries">
             <thead>
-              <tr className="border-b border-zinc-200">
+              <tr>
                 <th className="py-1">Event</th>
                 <th>Detail</th>
                 <th>Block</th>
@@ -103,7 +103,7 @@ export function LedgerView() {
             </thead>
             <tbody>
               {ledger.entries.map((e, i) => (
-                <tr key={i} className="border-b border-zinc-100 align-top">
+                <tr key={i}>
                   <td className="py-1">{e.event}</td>
                   <td>
                     {e.event === "RequestOpened" && <>paid <Money units={e.amount!} /></>}
@@ -123,7 +123,7 @@ export function LedgerView() {
           </p>
         </>
       )}
-    </div>
+    </div></div>
   );
 }
 

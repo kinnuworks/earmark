@@ -137,39 +137,55 @@ export function AskApp({ config }: { config: AskConfig }) {
 
   const s = view.state;
   const q = view.quote;
-  const shownRecent: Recent | null = isPreview ? (s === "idle" ? { request: sampleRecent, network: sampleNetwork } : null) : recent;
+  const shownRecent: Recent | null = isPreview ? { request: sampleRecent, network: sampleNetwork } : recent;
   return (
-    <div className="space-y-6" data-testid="ask-app" data-state={s} data-recent={isPreview ? "preview" : recentStatus}>
+    <div data-testid="ask-app" data-state={s} data-recent={isPreview ? "preview" : recentStatus}>
       {isPreview && (
-        <Box tone="warn">
-          <span className="text-sm">
-            Preview of the <b>{s}</b> state with sample data (from <code>?state={s}</code>). Nothing here happened on chain.{" "}
-            <Link href="/" className="underline">Leave preview</Link>
-          </span>
-        </Box>
+        <div className="em-page" style={{ paddingTop: 16 }}>
+          <Box tone="warn">
+            <span className="text-sm">
+              Preview of the <b>{s}</b> state with sample data (from <code>?state={s}</code>). Nothing here happened on chain.{" "}
+              <Link href="/" className="underline">Leave preview</Link>
+            </span>
+          </Box>
+        </div>
       )}
 
-      <section className="space-y-2">
-        <h1 className="text-2xl font-semibold">Pay for one answer. Watch where the money goes.</h1>
-        <p className="text-sm" data-testid="problem">
-          Most AI apps let their agent spend from a funded API key or wallet, so a leaked key, a loop or a prompt injection
-          can spend money no customer paid for.
-        </p>
-        <p className="text-sm text-zinc-600" data-testid="mechanism">
-          Here, your payment opens a budget for this one question. The agent can pay only the sellers you agreed to, at or
-          below list price, inside that budget and before it expires, against each seller&apos;s signed receipt. What it
-          doesn&apos;t spend is the app&apos;s margin. The agent&apos;s key holds no money and no gas.
-        </p>
-      </section>
+      <div className="em-hero-wrap">
+        <section className="em-hero em-page">
+          <div className="em-hero__copy">
+            <h1>Pay for one answer. <span>Watch where the money goes.</span></h1>
+            <p className="em-hero__deck" data-testid="problem">
+              Most AI apps let their agent spend from a funded API key or wallet, so a leaked key, a loop or a prompt injection
+              can spend money no customer paid for.
+            </p>
+            <p className="em-hero__why" data-testid="mechanism">
+              Here, your payment opens a budget for this one question. The agent&apos;s key holds no money and no gas.
+            </p>
+            <div className="em-hero__actions">
+              <a href="#ask" className="ui-btn">Ask a question</a>
+              <Link href="/attack" className="ui-btn ui-btn--ghost em-hero__second">Try to steal the key</Link>
+            </div>
+          </div>
+        </section>
+        <div className="em-poster" aria-hidden="true" />
+        <div className="em-stage em-page">
+          <RecentWindow recent={shownRecent} status={isPreview ? "shown" : recentStatus} />
+        </div>
+      </div>
 
-      {shownRecent?.request && (s === "idle" || s === "quoting") && <RecentCard r={shownRecent.request} network={shownRecent.network} />}
-
-      <section className="space-y-2">
-        <label htmlFor="q" className="text-sm font-medium">Your question</label>
+      <div className="em-page">
+        <div className="em-col space-y-6" style={{ paddingTop: 40 }}>
+      <p className="em-rules">
+        The agent can pay only the sellers you agreed to, at or below list price, inside that budget and before it expires,
+        against each seller&apos;s signed receipt. What it doesn&apos;t spend is the app&apos;s margin.
+      </p>
+      <section id="ask" className="em-ask" style={{ scrollMarginTop: 24 }}>
+        <label htmlFor="q" className="em-label">Your question</label>
         <textarea
           id="q"
           data-testid="question"
-          className="w-full rounded border border-zinc-300 p-2 text-sm"
+          className="em-textarea"
           rows={3}
           value={isPreview ? view.question : question}
           onChange={(e) => setQuestion(e.target.value)}
@@ -177,9 +193,9 @@ export function AskApp({ config }: { config: AskConfig }) {
           placeholder="Ask anything. The agent may buy a Wikipedia summary or today's FX rates if it helps."
         />
         {s === "idle" && !isPreview && (
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="em-chips">
             {SUGGESTIONS.map((t) => (
-              <button key={t} type="button" className="rounded border border-zinc-300 px-2 py-1" onClick={() => setQuestion(t)}>
+              <button key={t} type="button" className="em-chip" onClick={() => setQuestion(t)}>
                 {t}
               </button>
             ))}
@@ -189,7 +205,8 @@ export function AskApp({ config }: { config: AskConfig }) {
           <button
             type="button"
             data-testid="get-quote"
-            className="rounded bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+            className="ui-btn"
+            style={{ marginTop: 12 }}
             onClick={getQuote}
             disabled={busy || isPreview || !question.trim()}
           >
@@ -197,7 +214,7 @@ export function AskApp({ config }: { config: AskConfig }) {
           </button>
         )}
         {s === "idle" && (
-          <div data-testid="price-note">
+          <div data-testid="price-note" className="em-note">
             <p className="text-xs text-zinc-500">
               Each question costs <Money units={config.price} />.
             </p>
@@ -207,15 +224,15 @@ export function AskApp({ config }: { config: AskConfig }) {
       </section>
 
       {q && (
-        <section className="space-y-2" data-testid="quote">
-          <h2 className="text-lg font-semibold">Quote</h2>
+        <section className="space-y-3" data-testid="quote">
+          <h2 className="em-h3">Quote</h2>
           <Box>
-            <table className="text-sm">
+            <table className="em-ledger">
               <tbody>
-                <tr><td className="pr-4">Price</td><td><Money units={q.price} /></td></tr>
-                <tr><td className="pr-4">Most the agent may spend on sellers</td><td><Money units={q.maxUpstream} /></td></tr>
-                <tr><td className="pr-4">Expires</td><td>{new Date(q.expiry * 1000).toLocaleTimeString()}</td></tr>
-                <tr><td className="pr-4 align-top">Allowed sellers</td><td>
+                <tr><td>Price</td><td><Money units={q.price} /></td></tr>
+                <tr><td>Most the agent may spend on sellers</td><td><Money units={q.maxUpstream} /></td></tr>
+                <tr><td>Expires</td><td>{new Date(q.expiry * 1000).toLocaleTimeString()}</td></tr>
+                <tr><td>Allowed sellers</td><td>
                   <ul>
                     {q.sellers.map((x) => (
                       <li key={x.address}>
@@ -224,7 +241,7 @@ export function AskApp({ config }: { config: AskConfig }) {
                     ))}
                   </ul>
                 </td></tr>
-                <tr><td className="pr-4">Paid by</td><td>demo customer <AddrLink addr={q.customer} network={q.network} />, a test wallet this app funds</td></tr>
+                <tr><td>Paid by</td><td>demo customer <AddrLink addr={q.customer} network={q.network} />, a test wallet this app funds</td></tr>
               </tbody>
             </table>
             <p className="mt-2 text-xs text-zinc-500">
@@ -243,10 +260,10 @@ export function AskApp({ config }: { config: AskConfig }) {
           )}
           {s === "quoting" && (
             <div className="flex gap-2">
-              <button type="button" data-testid="pay" className="rounded bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-50" onClick={payAndAsk} disabled={busy || isPreview}>
+              <button type="button" data-testid="pay" className="ui-btn" onClick={payAndAsk} disabled={busy || isPreview}>
                 Pay <Money units={q.price} /> and ask
               </button>
-              <button type="button" className="rounded border border-zinc-300 px-4 py-2 text-sm" onClick={reset} disabled={busy}>
+              <button type="button" className="ui-btn ui-btn--ghost" onClick={reset} disabled={busy}>
                 Cancel
               </button>
             </div>
@@ -268,8 +285,8 @@ export function AskApp({ config }: { config: AskConfig }) {
       )}
 
       {view.events.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-lg font-semibold">The money, step by step</h2>
+        <section className="space-y-3">
+          <h2 className="em-h2" style={{ fontSize: "var(--fs-h3)" }}>The money, step by step</h2>
           <Timeline events={view.events} network={q?.network} />
         </section>
       )}
@@ -310,13 +327,15 @@ export function AskApp({ config }: { config: AskConfig }) {
       {s === "refunded" && <RefundBox events={view.events} network={q?.network} />}
 
       {["answered", "refused", "refunded", "error", "relayer-out-of-gas", "busy"].includes(s) && (
-        <div className="flex gap-4 text-sm">
+        <div className="flex gap-4 text-sm" style={{ paddingBottom: 8 }}>
           {ledgerUrl && !isPreview && (
             <Link href={ledgerUrl} className="underline" data-testid="ledger-link">Open this request&apos;s ledger</Link>
           )}
           {!isPreview && <button type="button" className="underline" onClick={reset}>Ask another question</button>}
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -350,15 +369,40 @@ function RefundBox({ events, network }: { events: TimelineEvent[]; network?: Net
   );
 }
 
-/** The newest request closed on the main vault, read from its on-chain events. */
-function RecentCard({ r, network }: { r: RecentRequest; network: NetworkInfo }) {
+/** The newest request closed on the main vault, read from its on-chain events, shown as the hero's product window. */
+function RecentWindow({ recent, status }: { recent: Recent | null; status: "loading" | "none" | "shown" | "error" }) {
+  const r = recent?.request;
+  return (
+    <section className="em-window" data-testid={r ? "recent" : "recent-empty"} data-request-id={r?.requestId}>
+      <div className="em-window__bar">
+        <span className="em-window__dots" aria-hidden="true"><i /><i /><i /></span>
+        <b>Last paid question</b>
+        <span style={{ marginLeft: "auto" }}>read from Aevum</span>
+      </div>
+      {r && recent ? (
+        <RecentBody r={r} network={recent.network} />
+      ) : (
+        <div className="em-window__body">
+          <p className="text-sm text-zinc-600">
+            {status === "loading"
+              ? "Reading the last paid question from Aevum…"
+              : status === "error"
+                ? "Couldn't read the last request from the chain. Ask one below."
+                : "No requests yet. Ask one below."}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RecentBody({ r, network }: { r: RecentRequest; network: NetworkInfo }) {
   const ledger = `/request/${r.requestId}${r.openBlock !== undefined ? `?b=${r.openBlock}` : ""}`;
   const text = r.question && r.question.length > 240 ? `${r.question.slice(0, 240)}…` : r.question;
   return (
-    <section className="space-y-2" data-testid="recent" data-request-id={r.requestId}>
-      <h2 className="text-lg font-semibold">Last paid question</h2>
-      <Box>
-        <div className="text-sm" data-testid="recent-question">
+    <>
+      <div className="em-window__body">
+        <p className="em-question" data-testid="recent-question">
           {text ? (
             <>&ldquo;{text}&rdquo;</>
           ) : (
@@ -371,20 +415,20 @@ function RecentCard({ r, network }: { r: RecentRequest; network: NetworkInfo }) 
               )}
             </span>
           )}
-        </div>
-        <table className="mt-1 text-sm">
+        </p>
+        <table className="em-ledger">
           <tbody>
-            <tr><td className="pr-4">Revenue (customer paid)</td><td data-testid="recent-revenue"><Money units={r.revenue} /></td></tr>
-            <tr><td className="pr-4">Upstream cost (paid to sellers)</td><td data-testid="recent-upstream"><Money units={r.upstream} /></td></tr>
-            <tr><td className="pr-4">Margin (to the app)</td><td data-testid="recent-margin"><Money units={r.margin} /></td></tr>
+            <tr><td>Revenue (customer paid)</td><td data-testid="recent-revenue"><Money units={r.revenue} /></td></tr>
+            <tr><td>Upstream cost (paid to sellers)</td><td data-testid="recent-upstream"><Money units={r.upstream} /></td></tr>
+            <tr className="em-ledger__total"><td>Margin (to the app)</td><td data-testid="recent-margin"><Money units={r.margin} /></td></tr>
           </tbody>
         </table>
-        <div className="mt-1 flex flex-wrap gap-3 text-xs">
-          {r.openTx && <span>Paid: <TxLink hash={r.openTx} network={network} /></span>}
-          <span>Closed: <TxLink hash={r.closeTx} network={network} /></span>
-          <Link href={ledger} className="underline" data-testid="recent-ledger-link">Open its ledger</Link>
-        </div>
-      </Box>
-    </section>
+      </div>
+      <div className="em-window__foot">
+        {r.openTx && <span>Paid: <TxLink hash={r.openTx} network={network} /></span>}
+        <span>Closed: <TxLink hash={r.closeTx} network={network} /></span>
+        <Link href={ledger} className="underline" data-testid="recent-ledger-link">Open its ledger</Link>
+      </div>
+    </>
   );
 }

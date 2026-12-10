@@ -33,16 +33,21 @@ export function AttackApp({ chainId, isFork }: { chainId: number; isFork: boolea
   const steal = useAttack("/api/attack/steal-key");
   const inject = useAttack("/api/attack/inject");
   return (
-    <div className="space-y-10">
-      <section className="space-y-2">
-        <h1 className="text-2xl font-semibold">Break test</h1>
-        <p className="text-sm text-zinc-600">
+    <>
+    <div className="em-hero-wrap">
+      <section className="em-hero em-hero--page em-page">
+        <div className="em-hero__copy">
+        <h1>Break test</h1>
+        <p className="em-hero__why">
           This is our own break test, run live against this deployment. We play the attacker. Each attempt is a real
           transaction (or, where the vault reverts before any rule runs, a real call) and the result shown is what the
           chain returned.
         </p>
         <TokenNote chainId={chainId} isFork={isFork} />
+        </div>
       </section>
+    </div>
+    <div className="em-page">
 
       <Panel
         testId="steal-panel"
@@ -63,6 +68,7 @@ export function AttackApp({ chainId, isFork }: { chainId: number; isFork: boolea
         {...inject}
       />
     </div>
+    </>
   );
 }
 
@@ -89,13 +95,15 @@ function Panel({
   const summary = run.events.find((e) => e.type === "summary") as Extract<AttackEvent, { type: "summary" }> | undefined;
   const firstAttempt = run.events.findIndex((e) => e.type === "attempt");
   return (
-    <section className="space-y-3" data-testid={testId} data-status={run.status}>
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <p className="text-sm text-zinc-600">{intro}</p>
+    <section className="em-section" data-testid={testId} data-status={run.status}>
+      <span className="em-tag">{testId === "steal-panel" ? "Stolen key" : "Injection"}</span>
+      <div className="em-col space-y-3">
+      <h2 className="em-h2">{title}</h2>
+      <p className="em-lede">{intro}</p>
       <button
         type="button"
         data-testid={`${testId}-run`}
-        className="rounded bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+        className="ui-btn"
         onClick={start}
         disabled={run.status === "running"}
       >
@@ -103,7 +111,7 @@ function Panel({
       </button>
       {hint && <p className="text-xs text-zinc-600" data-testid={`${testId}-hint`}>{hint}</p>}
       {net && <NetworkNote network={net} />}
-      <ol className="space-y-2">
+      <ol className="space-y-2" style={{ listStyle: "none", padding: 0 }}>
         {run.events.map((e, i) => (
           <li key={i}>
             {i === firstAttempt && (
@@ -155,6 +163,7 @@ function Panel({
           <div className="text-xs text-zinc-600">{summary.note}</div>
         </Box>
       )}
+      </div>
     </section>
   );
 }
@@ -176,8 +185,8 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
           <div className="text-sm font-medium" data-agent-address={e.agentAddress} data-vault={e.vault} data-main-vault={e.mainVault} data-main-agent={e.mainAgentAddress} data-testid="leaked-key-meta">
             The demo vault&apos;s agent key, published for this test
           </div>
-          <div className="mono break-all text-xs">address {e.agentAddress}</div>
-          <div className="mono break-all text-xs">private key {e.agentPrivateKey}</div>
+          <div className="em-key">address {e.agentAddress}</div>
+          <div className="em-key em-key--big">private key {e.agentPrivateKey}</div>
           <div className="text-xs">
             It holds <Money units={e.agentTusd8} /> and {e.agentNativeWei} wei of gas.
           </div>

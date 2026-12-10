@@ -1,0 +1,51 @@
+/* Earmark theme: built on Kikin's system (design/refs/kikin). */
+:root {
+  --paper: #f3ede4;
+  --sheet: #fbf8f3;
+  --sheet-2: #ebe3d6;
+  --ink: #122315;
+  --ink-2: #1f3322;
+  --ink-3: #4e5a4b;
+  --rule: rgb(18 35 21 / 0.18);
+  --rule-strong: #566053;
+  --act: #55dd4a;
+  --on-act: #122315;
+  --act-ink: #1d6b16;
+  --mark: #73d3eb;
+  --ok: #17611a;   --ok-bg: #dff5d6;  --ok-strong: #55dd4a;
+  --bad: #a8360f;  --bad-bg: #fbe0d2;
+  --warn: #6b4f00; --warn-bg: #f6ead0;
+  --muted-bg: #e7f6fa;
+  --focus: #1d6b16;
+  --btn-bg: #55dd4a; --btn-fg: #122315; --btn-border: #122315;
+  --ghost-bg: transparent; --ghost-fg: #122315; --ghost-border: #122315;
+
+  --font-display: var(--font-c), "Arial Black", sans-serif;
+  --font-heading: var(--font-c), "Arial Black", sans-serif;
+  --font-ui: var(--font-c2), "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-m), ui-monospace, Menlo, monospace;
+  --fs-display: clamp(2.25rem, 0.9rem + 3.8vw, 4.25rem);
+  --fs-h2: clamp(2.25rem, 1.4rem + 3vw, 4.5rem);
+  --fs-h3: 1.5rem;
+  --fs-lead: 1.125rem;
+  --lh-display: 0.9;
+  --track-display: -0.02em;
+  --track-heading: -0.02em;
+  --weight-display: 400;
+  --weight-heading: 400;
+  --weight-strong: 600;
+  --display-case: uppercase;
+
+  --page-max: 1280px;
+  --r-control: 10px;
+  --r-card: 10px;
+  --r-window: 10px;
+  --r-badge: 8px;
+  --btn-radius: 10px;
+  --h-control: 52px;
+  --pad-control: 24px;
+  --shadow-window: none;
+  --shadow-card: none;
+  --chrome-bg: #fbf8f3;
+  --dots: 0;
+}
