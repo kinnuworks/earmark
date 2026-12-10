@@ -57,7 +57,7 @@ How it would make money: a small fee per closed request. That's our plan, not so
   node evidence/verify.mjs --rpc https://rpc-test.qday.info --deployments deployments/aevum-testnet.json --out evidence/onchain
   ```
 
-  The last run's output is in [evidence/onchain/verify.md](evidence/onchain/verify.md).
+  Last run (11 Dec 2026, to block 5,369,685): PASS, 15 requests, 0 problems; output in [evidence/onchain/verify.md](evidence/onchain/verify.md).
 
 ## Evidence
 
