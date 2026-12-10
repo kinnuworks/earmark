@@ -50,7 +50,7 @@
       "deployTx": "0x467361de2dc24199847c8aa3e4acd553ea46acc00a21598772ea8ed95a446806",
       "deployBlock": 5367008,
       "gasUsed": 2897376,
-      "owner": "0x8243F3198682db383bff74D53c692078cac67c98",
+      "owner": "0x1b3a76F05684A587E516b12dC26Bf0EeF5Fd4365",
       "agent": "0x70A3957B7461eDC857C1c9aA00e0bf5264C2f70c",
       "treasury": "0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1",
       "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
@@ -67,7 +67,8 @@
       },
       "explorer": "https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3",
       "deployTxExplorer": "https://explorer-test.qday.info/tx/0x467361de2dc24199847c8aa3e4acd553ea46acc00a21598772ea8ed95a446806",
-      "verified": "verified"
+      "verified": "verified",
+      "ownerNote": "Moved on 11 Dec 2026 from the deployer to its own key (transferOwnership + acceptOwnership), so the app server can revoke and restore the demo agent key without holding the main vault owner key."
     },
     "research": {
       "address": "0x8420fB13dbf0b35067ceF9a95861300cD0B08957",
