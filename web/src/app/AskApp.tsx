@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AddrLink, Box, Money, NetworkNote, TokenNote, TxLink, short } from "@/components/bits";
 import { ApiError, postJson, streamPost } from "@/components/stream";
 import { Timeline } from "@/components/Timeline";
+import { WalletPay } from "@/components/WalletPay";
 import { sampleEvents, sampleNetwork, sampleQuote, sampleRecent } from "@/lib/fixtures";
 import { UI_STATES, type NetworkInfo, type Quote, type RecentRequest, type TimelineEvent, type UiState } from "@/lib/types";
 
@@ -222,6 +223,7 @@ export function AskApp({ config }: { config: AskConfig }) {
           </div>
         )}
       </section>
+      {s === "idle" && !isPreview && <WalletPay question={question} price={config.price} />}
 
       {q && (
         <section className="space-y-3" data-testid="quote">
