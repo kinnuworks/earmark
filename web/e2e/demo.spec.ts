@@ -476,6 +476,127 @@ test.describe.serial("x402", () => {
   });
 });
 
+// ---------------------------------------------------------------- the browser as an x402 client: the visitor's own wallet pays
+
+test("wallet pay: the visitor's own browser wallet signs the x402 payment, and on chain the request's customer is that wallet", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  const client = clientAccount();
+  const status = await appStatus(request);
+  const question = "What is 20 US dollars in British pounds today?";
+
+  // no wallet in the browser: said plainly, nothing else happens
+  await page.goto("/");
+  await page.getByTestId("question").fill(question);
+  await page.getByTestId("wallet-toggle").click();
+  await expect(page.getByTestId("wallet-gas-note")).toContainText("no gas");
+  await page.getByTestId("wallet-connect").click();
+  await expect(page.getByTestId("wallet-error")).toContainText("No browser wallet");
+
+  // A test double for the browser wallet (EIP-1193). It starts on the wrong chain, answers the calls a wallet answers,
+  // sends reads to the fork as a wallet's RPC would, and signs in Node with the funded fork key. It rejects the first
+  // signature, as a user pressing Reject would. The server and the chain are real.
+  const log: { method: string; params: unknown }[] = [];
+  let signs = 0;
+  await page.exposeFunction("__walletLog", (method: string, params: unknown) => void log.push({ method, params }));
+  await page.exposeFunction("__walletRpc", (method: string, params: unknown[]) => rpcCall(method, params));
+  await page.exposeFunction("__walletSign", async (from: string, json: string) => {
+    if (getAddress(from) !== client.address) throw new Error(`asked to sign as ${from}`);
+    if (++signs === 1) return { rejected: true };
+    const td = JSON.parse(json) as {
+      types: Record<string, { name: string; type: string }[]>;
+      primaryType: string;
+      domain: { name: string; version: string; chainId: number; verifyingContract: Address };
+      message: Record<string, string>;
+    };
+    const { EIP712Domain: _domainType, ...types } = td.types;
+    const message = Object.fromEntries(
+      types[td.primaryType].map((f) => [f.name, /^u?int/.test(f.type) ? BigInt(td.message[f.name]) : td.message[f.name]]),
+    );
+    return { signature: await client.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message }) };
+  });
+  await page.addInitScript((address: string) => {
+    type Fn = (...a: unknown[]) => void;
+    const w = window as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> & { ethereum?: unknown };
+    let chainId = "0x1";
+    const listeners: Record<string, Fn[]> = {};
+    const fail = (code: number, message: string) => Object.assign(new Error(message), { code });
+    w.ethereum = {
+      async request({ method, params = [] }: { method: string; params?: unknown[] }) {
+        await w.__walletLog(method, params);
+        switch (method) {
+          case "eth_requestAccounts":
+          case "eth_accounts":
+            return [address];
+          case "eth_chainId":
+            return chainId;
+          case "wallet_switchEthereumChain":
+            chainId = (params[0] as { chainId: string }).chainId;
+            for (const f of listeners.chainChanged ?? []) f(chainId);
+            return null;
+          case "eth_signTypedData_v4": {
+            const r = (await w.__walletSign(params[0], params[1])) as { rejected?: boolean; signature?: string };
+            if (r.rejected) throw fail(4001, "User rejected the request.");
+            return r.signature;
+          }
+          case "eth_call":
+          case "eth_blockNumber":
+            return w.__walletRpc(method, params);
+          default:
+            throw fail(4200, `test wallet: ${method} is not supported`);
+        }
+      },
+      on(event: string, f: Fn) {
+        (listeners[event] ??= []).push(f);
+      },
+      removeListener(event: string, f: Fn) {
+        listeners[event] = (listeners[event] ?? []).filter((g) => g !== f);
+      },
+    };
+  }, client.address);
+
+  await page.goto("/");
+  await page.getByTestId("question").fill(question);
+  await page.getByTestId("wallet-toggle").click();
+  await page.getByTestId("wallet-connect").click();
+  await expect(page.getByTestId("wallet-account")).toHaveAttribute("data-account", client.address);
+  // it moved the wallet from chain 1 to Aevum testnet (0xabe5)
+  expect(log.find((c) => c.method === "wallet_switchEthereumChain")?.params).toEqual([{ chainId: "0xabe5" }]);
+  const balance = await balanceOf(status.network.token, client.address);
+  await expect(page.getByTestId("wallet-balance")).toHaveAttribute("data-units", balance.toString());
+
+  // the 402 quote: its price is shown before anything is signed
+  await page.getByTestId("wallet-quote").click();
+  const priceEl = page.getByTestId("wallet-price");
+  await expect(priceEl).toHaveAttribute("data-units", /^[1-9]\d*$/);
+  const price = BigInt((await priceEl.getAttribute("data-units"))!);
+  await expect(priceEl).toContainText(formatUnits(price));
+  expect(signs).toBe(0);
+
+  // rejected in the wallet: said plainly, nothing paid, and it can sign again
+  await page.getByTestId("wallet-sign").click();
+  await expect(page.getByTestId("wallet-error")).toContainText("rejected");
+  await page.getByTestId("wallet-sign").click();
+  await expect(page.getByTestId("wallet-answer")).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByTestId("wallet-answer")).toContainText(/\w{3,}/);
+  expect(signs).toBe(2);
+  const typed = log.find((c) => c.method === "eth_signTypedData_v4")!.params as [string, string];
+  expect(JSON.parse(typed[1]).domain).toEqual({ name: "tUSD8", version: "2", chainId: 44005, verifyingContract: getAddress(status.network.token) });
+
+  // the ledger link, and the chain behind it: the request's customer is the wallet, which paid exactly the price
+  const href = (await page.getByTestId("wallet-ledger-link").getAttribute("href")) ?? "";
+  const m = href.match(/^\/request\/(0x[0-9a-f]{64})(\?b=\d+)?$/);
+  expect(m, href).toBeTruthy();
+  const ledger = await (await request.get(`/api/request/${m![1]}${m![2] ?? ""}`)).json();
+  expect(ledger.onchain.status).toBe("Closed");
+  expect(getAddress(ledger.onchain.customer)).toBe(client.address);
+  const opened = ledger.entries.find((e: { event: string }) => e.event === "RequestOpened");
+  await expectTransfer(opened.txHash, status.network.token, client.address, status.network.vault, price);
+  // the wallet only signed: the relayer sent the transaction and paid its gas
+  const tx = await chain.getTransaction({ hash: opened.txHash });
+  expect(getAddress(tx.from)).not.toBe(client.address);
+  expect(await balanceOf(status.network.token, client.address)).toBe(balance - price);
+});
+
 // ---------------------------------------------------------------- helpers read straight from chain
 
 const chain = createPublicClient({ transport: http(process.env.RPC_URL ?? "http://127.0.0.1:8611") });
