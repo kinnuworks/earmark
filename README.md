@@ -101,6 +101,17 @@ Limits, in numbers: zero real users. The 0 of 84 result has a 95% interval of 0.
 - Explorer verification depends on the explorer's Blockscout API; when it fails, the deploy script prints the retry command, and the source commit above is the reference.
 - Earmark doesn't use ERC-8004 identities (that registry isn't open for this challenge) or post-quantum signatures.
 
+## Build on it
+
+To put your own AI app behind Earmark, you need one contract and four calls. All of them are in [contracts/src/RequestVault.sol](contracts/src/RequestVault.sol); [web/src/lib/server/agent.ts](web/src/lib/server/agent.ts) is a working caller.
+
+1. Deploy a vault: `new RequestVault(token, owner, agent, treasury, priceDelayBlocks, sellers, maxPrices)`. The `agent` address signs charges and never needs a balance. Each seller gets an on-chain list price per call, and raising a price waits `priceDelayBlocks`.
+2. Per question, quote `OpenParams {customer, promptHash, sellers, price, maxUpstream, expiry, salt}`. Read the requestId with `computeRequestId(p)`, have the customer sign tUSD8's `ReceiveWithAuthorization` to the vault with that requestId as the nonce, and submit `payAndOpen(p, auth)`. Anyone can submit it, since the signature fixes every field.
+3. For each upstream call, the agent signs `chargeDigest(requestId, seller, amount, responseHash, chargeNonce)` and the seller signs `receiptDigest(...)` over its response. `tryCharge` pays the seller or records a `Refused` event with the reason.
+4. End with `close(requestId, agentSig)`, which sends the margin to the treasury, or `refund(requestId, agentSig)`, which returns the unspent rest to the customer. After expiry, anyone can end the request.
+
+The owner can `setAgent` to rotate or revoke the agent key in one transaction, `pause` the vault, and `setSellerActive` to drop a seller. Sellers check that a request is open before they serve it ([web/src/lib/server/sellers.ts](web/src/lib/server/sellers.ts)). To buy from an Earmark app as an agent instead, use HTTP 402: [web/scripts/agent-client.mjs](web/scripts/agent-client.mjs) does it in one file.
+
 ## Architecture
 
 ```mermaid
