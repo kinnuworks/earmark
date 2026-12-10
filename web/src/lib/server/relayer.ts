@@ -1,5 +1,6 @@
 import "server-only";
-import { formatEther, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
+import { encodeFunctionData, formatEther, keccak256, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
+import { DEV_ONLY_takeRpcFlake } from "./devFailureInjection";
 import { clients, vaultAbi } from "./chain";
 import { env } from "./env";
 import { AppError } from "./errors";
@@ -60,28 +61,64 @@ export async function relayTokenTransfer(args: readonly [Address, Address, bigin
   return send(env.token(), tokenAuthAbi, "transferWithAuthorization", args);
 }
 
+// Errors the public RPC returns now and then under load that say nothing about the transaction itself.
+const TRANSIENT = /missing or invalid parameters|timed? ?out|took too long|fetch failed|socket|ECONNRESET|ETIMEDOUT|\b(429|502|503|504)\b|internal.?error|header not found/i;
+// The node already has this exact signed transaction.
+const ALREADY_SENT = /already known|existing tx with same hash|known transaction/i;
+const SEND_ATTEMPTS = 4;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const msgOf = (e: unknown) => ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? String(e)).split("\n")[0];
+
 async function send(to: Address, abi: Abi, functionName: string, args: readonly unknown[]): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   const { relayer, pub } = clients();
   const call = { functionName };
   const from = relayer.account.address;
+  const fail = (e: unknown): never => {
+    const msg = msgOf(e);
+    if (/insufficient funds/i.test(msg)) throw new AppError("relayer-out-of-gas", `Relayer could not pay gas: ${msg}`, 503);
+    throw new AppError("chain", `${functionName} failed: ${msg}`);
+  };
   const { hash, nonce } = await serialized(async () => {
     const nonce = await pub.getTransactionCount({ address: from, blockTag: "pending" });
-    try {
-      const hash = await relayer.writeContract({
-        address: to,
-        abi,
-        functionName,
-        // the VaultWrite union keeps call sites readable; viem checks the args at runtime
-        args: args as never,
-        nonce,
-      } as never);
-      return { hash, nonce };
-    } catch (e) {
-      const msg = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
-      if (/insufficient funds/i.test(msg)) {
-        throw new AppError("relayer-out-of-gas", `Relayer could not pay gas: ${msg.split("\n")[0]}`, 503);
+    const data = encodeFunctionData({ abi, functionName, args: args as never } as never);
+    // Prepare (gas estimate) and sign once. Every resend below is the same signed bytes, so if a send
+    // that "failed" had in fact gone out, the resend is a duplicate the node drops: nothing runs twice.
+    let prepared;
+    for (let i = 1; ; i++) {
+      try {
+        prepared = await relayer.prepareTransactionRequest({ account: relayer.account, chain: relayer.chain, to, data, nonce } as never);
+        break;
+      } catch (e) {
+        if (i < SEND_ATTEMPTS && TRANSIENT.test(msgOf(e)) && !/revert/i.test(msgOf(e))) { await sleep(800 * i); continue; }
+        fail(e);
       }
-      throw new AppError("chain", `${call.functionName} failed: ${msg.split("\n")[0]}`);
+    }
+    const serializedTransaction = await relayer.signTransaction(prepared as never);
+    const hash = keccak256(serializedTransaction);
+    for (let i = 1; ; i++) {
+      const flake = DEV_ONLY_takeRpcFlake();
+      try {
+        if (flake === "before-broadcast") throw new Error("Missing or invalid parameters (dev flake, before broadcast)");
+        await pub.sendRawTransaction({ serializedTransaction });
+        if (flake === "after-broadcast") throw new Error("Missing or invalid parameters (dev flake, after broadcast)");
+        return { hash, nonce };
+      } catch (e) {
+        const msg = msgOf(e);
+        if (ALREADY_SENT.test(msg)) return { hash, nonce };
+        if (/nonce too low/i.test(msg)) {
+          // ours went out on an earlier attempt, or another server instance used this nonce
+          if (await pub.getTransaction({ hash }).then(() => true, () => false)) return { hash, nonce };
+          throw new AppError("chain", `${functionName} failed: relayer nonce ${nonce} was taken by another transaction; try again`, 503);
+        }
+        // after an earlier attempt, nodes word "I have this one already" in different ways: ask for the hash itself
+        if (i > 1 && (await pub.getTransaction({ hash }).then(() => true, () => false))) return { hash, nonce };
+        if (i < SEND_ATTEMPTS && TRANSIENT.test(msg)) {
+          console.warn(`[relayer] ${functionName} send attempt ${i} failed (${msg}); resending the same signed tx ${hash}`);
+          await sleep(800 * i);
+          continue;
+        }
+        fail(e);
+      }
     }
   });
   let receipt: TransactionReceipt;

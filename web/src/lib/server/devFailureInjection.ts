@@ -42,3 +42,28 @@ export function DEV_ONLY_takeSellerFailure(target: FailureTarget): FailureMode |
   console.warn(`[dev failure injection] ${target} seller fails this call: ${p.mode}`);
   return p.mode;
 }
+
+// DEV ONLY. RPC flakes for the relayer's sends, so the resend path runs for real in the e2e tests.
+// "after-broadcast": the signed tx goes out, then the send reports an error (the case a naive retry would double).
+// "before-broadcast": the send fails without anything going out.
+export type RpcFlake = "after-broadcast" | "before-broadcast";
+export const RPC_FLAKES: RpcFlake[] = ["after-broadcast", "before-broadcast"];
+const gf = globalThis as unknown as { __earmarkRpcFlakes?: RpcFlake[] };
+const flakes = (gf.__earmarkRpcFlakes ??= []);
+
+export function DEV_ONLY_queueRpcFlakes(modes: RpcFlake[]) {
+  if (!devFailureInjectionEnabled()) throw new AppError("bad-input", "Not found", 404);
+  flakes.splice(0, flakes.length, ...modes);
+}
+
+export function DEV_ONLY_pendingRpcFlakes(): RpcFlake[] {
+  return [...flakes];
+}
+
+/** Called by the relayer before each raw send. Returns the flake for this send, once; null otherwise. */
+export function DEV_ONLY_takeRpcFlake(): RpcFlake | null {
+  if (!devFailureInjectionEnabled() || !flakes.length) return null;
+  const f = flakes.shift()!;
+  console.warn(`[dev failure injection] relayer send flakes: ${f}`);
+  return f;
+}
