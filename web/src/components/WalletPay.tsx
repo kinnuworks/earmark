@@ -172,7 +172,7 @@ const fmt = (u: bigint) => `${u / 1_000_000n}.${(u % 1_000_000n).toString().padS
 function replyProblem(status: number, body: { error?: string; errorDetail?: string; code?: string }): WalletProblem {
   if (status === 402) {
     if (body.error === "insufficient_funds") {
-      return problem("insufficient-funds", "Too little tUSD8", `${body.errorDetail ?? "The wallet doesn't hold the price."} Nothing was taken from your wallet.`);
+      return problem("insufficient-funds", "Too little tUSD8", `${body.errorDetail ?? "The wallet doesn't hold the price."} Nothing was taken from your wallet. QDay's testnet faucet (faucet.qday.info) gives 1 tUSD8 a claim.`);
     }
     return problem(
       "payment-refused",
@@ -360,7 +360,8 @@ export function WalletPay({ question, price }: { question: string; price: string
           <div className="space-y-3">
             <p className="text-sm" data-testid="wallet-gas-note">
               Your wallet signs one tUSD8 payment for this question, <Money units={priceNow} />. It needs tUSD8 and no gas: our relayer
-              submits the transaction and pays the gas. Agents pay the same way, over HTTP 402.
+              submits the transaction and pays the gas. Agents pay the same way, over HTTP 402. No tUSD8 yet? QDay&apos;s{" "}
+              <a href="https://faucet.qday.info" className="underline" target="_blank" rel="noreferrer">testnet faucet</a> gives 1 tUSD8 a claim, enough for 50 questions.
             </p>
 
             {!account ? (
