@@ -187,6 +187,8 @@ export type AttackEvent =
       byThirdParty?: boolean;
     }
   | Extract<TimelineEvent, { type: "purchase" }>
+  // the demo vault's owner moves the agent role: revoke (to a fresh key) or restore (back to the published key)
+  | { type: "owner"; action: "revoke" | "restore"; txHash: string; from: string; to: string; label: string }
   | {
       type: "summary";
       attackerAddress: string;

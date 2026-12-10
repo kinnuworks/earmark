@@ -50,6 +50,8 @@ export const env = {
   demoCustomerKey: () => key("DEMO_VAULT_CUSTOMER_KEY"),
   demoModelSellerKey: () => key("DEMO_VAULT_MODEL_SELLER_KEY"),
   demoDataSellerKey: () => key("DEMO_VAULT_DATA_SELLER_KEY"),
+  // the demo vault's owner, for the revoke step only; never the main vault's owner
+  demoOwnerKey: () => key("DEMO_VAULT_OWNER_KEY"),
   // the research desk: a second Earmark app with its own vault, sold to the main app as a seller
   researchVault: () => addr("RESEARCH_VAULT"),
   researchAgentKey: () => key("RESEARCH_AGENT_KEY"),

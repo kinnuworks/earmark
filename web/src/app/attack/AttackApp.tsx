@@ -305,6 +305,15 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
           </div>
         </Box>
       );
+    case "owner":
+      return (
+        <Box testId="attack-owner" attrs={{ "data-action": e.action, "data-from": e.from.toLowerCase(), "data-to": e.to.toLowerCase() }}>
+          <div className="text-sm">
+            {e.label}: agent <AddrLink addr={e.from} network={network} /> → <AddrLink addr={e.to} network={network} />{" "}
+            <TxLink hash={e.txHash} network={network} />
+          </div>
+        </Box>
+      );
     case "error":
       return (
         <Box tone="bad">

@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeFunctionData, parseAbi } from "viem";
+import { createWalletClient, defineChain, encodeFunctionData, http, parseAbi } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,12 @@ const RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf
 const OWNER_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const TREASURY = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const RESEARCH_TREASURY = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"; // the desk's own margin
+
+const ownable = parseAbi([
+  "function owner() view returns (address)",
+  "function transferOwnership(address)",
+  "function acceptOwnership()",
+]);
 
 const erc20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -181,6 +187,26 @@ async function fundFromHolder(to, amount) {
   return hash;
 }
 
+async function ownerOf(vault) {
+  const data = encodeFunctionData({ abi: ownable, functionName: "owner" });
+  return `0x${(await rpc("eth_call", [{ to: vault, data }, "latest"])).slice(-40)}`.toLowerCase();
+}
+
+// The demo vault gets its own owner, so the server can revoke and restore the published agent key
+// without ever holding the main vault's owner key. Two steps: the current owner proposes, the new key accepts.
+async function giveDemoVaultOwnOwner(demoVault, currentOwner) {
+  const key = generatePrivateKey();
+  const next = privateKeyToAccount(key);
+  const data = encodeFunctionData({ abi: ownable, functionName: "transferOwnership", args: [next.address] });
+  await waitReceipt(await rpc("eth_sendTransaction", [{ from: currentOwner, to: demoVault, data }]));
+  await rpc("anvil_setBalance", [next.address, "0x8AC7230489E80000"]); // 10 native for gas (fork only)
+  const chain = defineChain({ id: 44005, name: "anvil fork", nativeCurrency: { name: "Q", symbol: "Q", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+  const w = createWalletClient({ account: next, chain, transport: http(RPC) });
+  await waitReceipt(await w.writeContract({ address: demoVault, abi: ownable, functionName: "acceptOwnership" }));
+  if ((await ownerOf(demoVault)) !== next.address.toLowerCase()) throw new Error("the demo vault's ownership did not move to its own owner key");
+  return { key, address: next.address };
+}
+
 function clientKey() {
   const fromEnv = process.env.CLIENT_KEY?.trim();
   if (fromEnv) {
@@ -272,6 +298,9 @@ async function main() {
     research: { agent: a.researchAgent, sellers: [a.modelSeller], prices: [RESEARCH_MODEL_PRICE], treasury: RESEARCH_TREASURY, seller: a.researchSeller },
   });
   const deployBlock = parseInt(await rpc("eth_blockNumber"), 16);
+  const demoOwner = await giveDemoVaultOwnOwner(demoVault, owner);
+  if ((await ownerOf(vault)) === demoOwner.address.toLowerCase()) throw new Error("the demo vault's owner must not own the main vault");
+  console.log(`dev-fork: demo vault ownership moved to its own owner ${demoOwner.address}`);
   if ((await balanceOf(a.customer)) - before.main !== CUSTOMER_FUNDING) throw new Error("main customer was not funded");
   if ((await balanceOf(a.demoCustomer)) - before.demo !== DEMO_CUSTOMER_FUNDING) throw new Error("demo customer was not funded");
   console.log(`dev-fork: RequestVault ${vault} at block ${deployBlock}, customer ${a.customer} funded with ${CUSTOMER_FUNDING}`);
@@ -308,6 +337,8 @@ async function main() {
     `DEMO_VAULT_CUSTOMER_KEY=${keys.demoCustomer}`,
     `DEMO_VAULT_MODEL_SELLER_KEY=${keys.demoModelSeller}`,
     `DEMO_VAULT_DATA_SELLER_KEY=${keys.demoDataSeller}`,
+    "# The demo vault's own owner: revokes and restores the published agent key. Not the main vault's owner.",
+    `DEMO_VAULT_OWNER_KEY=${demoOwner.key}`,
     "# The research desk: a second Earmark app with its own vault, sold as a seller on the main vault.",
     `RESEARCH_VAULT=${researchVault}`,
     `RESEARCH_AGENT_KEY=${keys.researchAgent}`,

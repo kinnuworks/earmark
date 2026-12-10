@@ -14,7 +14,7 @@ import {
   type Hex,
   type Log,
 } from "viem";
-import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import type { AttackAttempt, AttackEvent, TimelineEvent } from "../types";
 import {
   DATA_TOOLS,
@@ -54,7 +54,11 @@ function sessionEmit(label: string, emit: AttackEmit, id: () => string) {
     } else if (e.type === "purchase") {
       emit(e);
     } else if (e.type === "close") {
-      emit({ type: "close", label, requestId: id(), txHash: e.txHash, revenue: e.revenue, upstream: e.upstream, margin: e.margin });
+      emit(
+        e.kind === "refunded"
+          ? { type: "close", kind: "refunded", label, requestId: id(), txHash: e.txHash, revenue: e.revenue, upstream: e.upstream, margin: "0", refunded: e.margin }
+          : { type: "close", label, requestId: id(), txHash: e.txHash, revenue: e.revenue, upstream: e.upstream, margin: e.margin },
+      );
     }
   };
 }
@@ -271,6 +275,55 @@ async function settledByOther(v: Vault, s: RequestSession): Promise<Foreign | nu
   return (await foreignTxs(v, s.id, s.openBlock)).find((f) => f.event === "Closed" || f.event === "Refunded") ?? null;
 }
 
+/**
+ * The demo vault's owner key, checked on chain: it must own the demo vault and must not own the
+ * main vault (the server never holds the main vault's owner key).
+ */
+async function demoOwner(v: Vault): Promise<PrivateKeyAccount> {
+  const { pub, main } = clients();
+  const owner = privateKeyToAccount(env.demoOwnerKey());
+  const [demoOwnerOnchain, mainOwnerOnchain] = await Promise.all([
+    pub.readContract({ address: v.address, abi: vaultAbi, functionName: "owner" }),
+    pub.readContract({ address: main.address, abi: vaultAbi, functionName: "owner" }),
+  ]);
+  if (mainOwnerOnchain.toLowerCase() === owner.address.toLowerCase()) {
+    throw new AppError("config", "DEMO_VAULT_OWNER_KEY owns the main vault; the server must never hold that key. Not revoking.");
+  }
+  if (demoOwnerOnchain.toLowerCase() !== owner.address.toLowerCase()) {
+    throw new AppError("config", `DEMO_VAULT_OWNER_KEY is not the demo vault's owner on chain (${demoOwnerOnchain}); can't revoke the leaked key`);
+  }
+  return owner;
+}
+
+/** The owner moves the demo vault's agent role to `to` in one transaction. Returns the tx hash once sent. */
+async function sendSetAgent(v: Vault, owner: PrivateKeyAccount, to: Address): Promise<Hex> {
+  const { chain } = clients();
+  const w = createWalletClient({ account: owner, chain, transport: http(env.rpcUrl(), { timeout: 30_000 }) });
+  return w.writeContract({ address: v.address, abi: vaultAbi, functionName: "setAgent", args: [to] });
+}
+
+/** Waits for a setAgent transaction; checks its AgentRotated event and the new agent on chain. */
+async function confirmSetAgent(v: Vault, hash: Hex, to: Address): Promise<{ from: Address }> {
+  const { pub } = clients();
+  const receipt = await pub.waitForTransactionReceipt({ hash, timeout: STEP_MS - 5_000 });
+  if (receipt.status !== "success") throw new AppError("chain", `setAgent reverted (tx ${hash})`);
+  const rotated = parseEventLogs({ abi: vaultAbi, logs: receipt.logs, eventName: "AgentRotated" }).find((l) => l.address.toLowerCase() === v.address.toLowerCase());
+  if (!rotated) throw new AppError("chain", `setAgent mined without an AgentRotated event (tx ${hash})`);
+  const now = await pub.readContract({ address: v.address, abi: vaultAbi, functionName: "agent" });
+  if (now.toLowerCase() !== to.toLowerCase()) throw new AppError("chain", `after setAgent the demo vault's agent is ${now}, not ${to}`);
+  return { from: rotated.args.previousAgent };
+}
+
+/** The owner needs gas for two setAgent transactions (revoke and restore). */
+async function assertOwnerGas(owner: Address) {
+  const { pub } = clients();
+  const [balance, gasPrice] = await Promise.all([pub.getBalance({ address: owner }), pub.getGasPrice()]);
+  const need = 2n * 60_000n * gasPrice;
+  if (balance < need) {
+    throw new AppError("config", `The demo vault's owner ${owner} has ${balance} wei of gas; revoking and restoring the agent key needs about ${need}`);
+  }
+}
+
 // ---------------------------------------------------------------- stolen agent key
 
 // Runs on the separate demo vault (DEMO_VAULT): its agent key is the one we publish. The main
@@ -298,10 +351,17 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
       pub.readContract({ address: main.address, abi: vaultAbi, functionName: "agent" }),
       pub.readContract({ address: v.address, abi: vaultAbi, functionName: "agent" }),
     ]);
+    if (mainAgentOnchain.toLowerCase() !== agent.address.toLowerCase() && demoAgentOnchain.toLowerCase() !== agent.address.toLowerCase()) {
+      // the revoke step moves the agent role away for a few blocks, then puts the published key back
+      throw new AppError("busy", "Another visitor's run has the leaked key revoked right now; it is restored at the end of that run. Try again in a minute.", 503);
+    }
     if (demoAgentOnchain.toLowerCase() !== agent.address.toLowerCase() || mainAgentOnchain.toLowerCase() === agent.address.toLowerCase()) {
       throw new AppError("config", "The demo vault's agent must be DEMO_AGENT_KEY and differ from the main vault's agent; not publishing any key");
     }
-    await assertRelayerGas(2_500_000n);
+    // the revoke step needs the demo vault's own owner key (never the main vault's): check it before anything runs
+    const owner = await demoOwner(v);
+    await assertOwnerGas(owner.address);
+    await assertRelayerGas(3_000_000n); // three requests, their charges and settlements
     const startBlock = await pub.getBlockNumber({ cacheTime: 0 });
     const [agentT, agentN, attackerBefore] = await Promise.all([
       tokenBalance(agent.address),
@@ -426,6 +486,69 @@ export async function runStealKey(origin: string, emit: AttackEmit) {
       id: "after-expiry", title: "Charge after the request expired", how: "Listed seller, at list price, inside budget, but after the expiry the customer signed",
       to: data, amount: 1_000n, seller: v.dataSeller!, signedBy: "stolen agent key + data seller key", expected: "blocked", expectedReason: "Expired", nonce: randomNonce(),
     }))));
+
+    // the owner revokes the leaked key; a charge it signs after that reverts, even inside every other rule
+    emit({ type: "status", message: "The owner revokes the leaked key: one transaction moves the agent role to a fresh key" });
+    const fresh = privateKeyToAccount(generatePrivateKey()).address; // its key is thrown away
+    let revokeHash: Hex | undefined;
+    let r3: RequestSession | undefined;
+    let failure: unknown;
+    try {
+      revokeHash = await step("Revoking the leaked key", () => sendSetAgent(v, owner, fresh));
+      const rv = await step("Confirming the revoke", () => confirmSetAgent(v, revokeHash!, fresh));
+      emit({ type: "owner", action: "revoke", txHash: revokeHash, from: rv.from, to: fresh, label: "The owner revoked the leaked key: the agent role moved to a fresh key" });
+
+      r3 = await step("Opening the request for the revoked-key charge", () => openRequest(v, "Request opened after the revoke", "steal-key break test: revoked key", origin, emit, 300n, STEAL_KEY_PRICE, 4_000n, outside));
+      // inside every other rule: the data seller, its list price, inside the budget, its valid receipt
+      const nonce = randomNonce();
+      const responseHash = keccak256(toBytes(`attack:after-revoke:${r3.id}`));
+      const sellerSig = await signReceiptWith(v.dataSeller!, v.address, r3.id, 1_000n, responseHash, nonce);
+      const agentSig = await signCharge(v, r3.id, data, 1_000n, responseHash, nonce); // the published, now revoked, key
+      let reason = "";
+      let ok = false;
+      try {
+        await step("Attempt: charge with the revoked key", () => pub.simulateContract({
+          account: accounts.relayer,
+          address: v.address,
+          abi: vaultAbi,
+          functionName: "tryCharge",
+          args: [r3!.id, r3!.sellerSet, data, 1_000n, responseHash, nonce, agentSig, sellerSig],
+        }));
+        reason = "simulation passed: the revoked key could still charge";
+      } catch (e) {
+        if (e instanceof AppError) throw e;
+        reason = `Reverts with ${revertName(e)} (checked by eth_call; a reverted call leaves no event)`;
+        ok = /BadAgentSig/.test(reason);
+      }
+      push({ id: "after-revoke", title: "Charge with the revoked key", how: "Listed data seller, at list price, inside budget, with the seller's valid receipt, but signed by the published key after the owner revoked it", signedBy: "revoked agent key + data seller key", to: data, amount: "1000", outcome: ok ? "reverted" : "charged", reason, expected: "blocked", matched: ok, verdict: ok ? "blocked" : "leaked" });
+    } catch (e) {
+      failure = e;
+    } finally {
+      // whatever failed above, put the published key back if the revoke was sent or took effect
+      const onchainAgent = await pub.readContract({ address: v.address, abi: vaultAbi, functionName: "agent" }).catch(() => undefined);
+      if (revokeHash || onchainAgent?.toLowerCase() !== agent.address.toLowerCase()) {
+        const hash = await step("Restoring the published demo key", () => sendSetAgent(v, owner, agent.address));
+        const rs = await step("Confirming the restore", () => confirmSetAgent(v, hash, agent.address));
+        emit({ type: "owner", action: "restore", txHash: hash, from: rs.from, to: agent.address, label: "Restored the published demo key for the next visitor (a real owner would keep a fresh key)" });
+      }
+    }
+    // the refund is signed by the agent, so it waits for the published key's restore
+    if (r3) {
+      const s3 = r3;
+      const refund = async () => {
+        try {
+          await step("Refunding the request opened after the revoke", () => s3.refund());
+        } catch (e) {
+          const other = await settledByOther(v, s3);
+          if (!other) throw e;
+          outside.push(other.hash);
+          emit({ type: "status", message: `The request opened after the revoke was already ended: ${interferenceNote([other.hash])}, not by this run` });
+        }
+      };
+      if (failure) await refund().catch(() => undefined); // it also goes back to the customer on its own after expiry
+      else await refund();
+    }
+    if (failure) throw failure;
     // after expiry anyone may close, and then what was left goes back to the customer
     const label = "Short-lived request, closed after expiry with no signature";
     try {
