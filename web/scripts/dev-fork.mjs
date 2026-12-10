@@ -18,7 +18,7 @@
 // this script never reads or prints it.
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { encodeFunctionData, parseAbi } from "viem";
@@ -320,7 +320,14 @@ async function main() {
   ];
   writeFileSync(ENV_FILE, lines.join("\n"), { mode: 0o600 });
   chmodSync(ENV_FILE, 0o600);
-  execFileSync("./keys.sh", ["env", ENV_FILE, "ANTHROPIC_API_KEY_BACKUP"], { cwd: ROOT, stdio: "inherit" });
+  // The model key: from a local key store helper if there is one, else from the environment.
+  if (existsSync(join(ROOT, "keys.sh"))) {
+    execFileSync("./keys.sh", ["env", ENV_FILE, "ANTHROPIC_API_KEY_BACKUP"], { cwd: ROOT, stdio: "inherit" });
+  } else if (process.env.ANTHROPIC_API_KEY_BACKUP || process.env.ANTHROPIC_API_KEY) {
+    appendFileSync(ENV_FILE, `ANTHROPIC_API_KEY_BACKUP=${process.env.ANTHROPIC_API_KEY_BACKUP || process.env.ANTHROPIC_API_KEY}\n`, { mode: 0o600 });
+  } else {
+    throw new Error("no model key: set ANTHROPIC_API_KEY in your shell before npm run fork");
+  }
   console.log(`dev-fork: wrote ${ENV_FILE} (mode 600)`);
 }
 

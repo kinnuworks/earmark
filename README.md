@@ -1,0 +1,177 @@
+# Earmark
+
+Earmark lets an AI app's agent spend only the money a customer paid for the request it is working on, settled in tUSD8 on Aevum testnet.
+
+It needs Aevum because tUSD8 supports EIP-3009, so the customer's one signature both pays and opens a budget bound to that single request, and Aevum is built for agents that pay per request.
+
+![Earmark: one paid question opens a budget, the agent buys from listed sellers, the request closes]({{DEMO_GIF}})
+
+Live app: {{LIVE_URL}}
+
+Try it in 30 seconds:
+
+1. Open {{LIVE_URL}}, type a question (or pick an example), get a quote and pay 0.02 tUSD8. A demo customer we fund signs for you, so you need no wallet. Each step of the request appears with its Aevum transaction.
+2. Open Break test in the top bar and run the steal-key attack. The page shows the private key of a demo agent, tries to spend with it, and lists each attempt with the reason the vault refused it.
+3. Click any transaction link to check it on the Aevum explorer.
+
+## The problem
+
+An AI app's agent usually spends from a funded API key or wallet that no customer payment limits, so a leaked key, a loop or a prompt injection runs up bills nobody paid for. GitGuardian counted 1,275,105 leaked AI-service secrets in 2025 ([State of Secrets Sprawl 2026](https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/)), and one developer reported a leaked key going past a $600 monthly hard limit within 34 minutes ([OpenAI community forum](https://community.openai.com/t/1385860), a self-report). With Earmark the agent's key holds nothing. It can only spend what a customer paid for the request in front of it, with the sellers, cap and expiry that customer signed.
+
+## How it uses Aevum
+
+| Feature | What it does here | Code |
+|---|---|---|
+| tUSD8 `ReceiveWithAuthorization` (EIP-3009) | The customer signs one gasless authorization whose nonce is the requestId. That id hashes the customer, the prompt, the seller set, the price, the upstream cap and the expiry, so the signature can only open that one request. `payAndOpen` pulls the payment and opens the budget in the same transaction. | [contracts/src/RequestVault.sol](contracts/src/RequestVault.sol), [web/src/lib/server/agent.ts](web/src/lib/server/agent.ts), [web/src/lib/server/chain.ts](web/src/lib/server/chain.ts) |
+| Gasless relayer | Our relayer submits every transaction and pays the tQDAY gas. The customer, the agent and the sellers hold no gas. | [web/src/lib/server/relayer.ts](web/src/lib/server/relayer.ts) |
+| Per-request charges | The agent signs an EIP-712 `Charge` for each purchase, and the seller co-signs a `Receipt` over the response hash. The vault pays only a seller in that request's set, at or below its on-chain list price, inside the budget and before expiry. The agent key holds no tUSD8. | [contracts/src/RequestVault.sol](contracts/src/RequestVault.sol), [web/src/lib/server/sellers.ts](web/src/lib/server/sellers.ts), [web/src/lib/server/sellerAuth.ts](web/src/lib/server/sellerAuth.ts) |
+| Refusals on chain | `tryCharge` records a refused charge as a `Refused` event with its reason (`SellerNotInSet`, `OverListPrice`, `OverBudget`, `NotOpen`, `Expired`, `NonceUsed` and others) and burns the nonce, so each signed charge gets exactly one outcome you can look up. | [contracts/src/RequestVault.sol](contracts/src/RequestVault.sol), [web/src/lib/server/attack.ts](web/src/lib/server/attack.ts) |
+| Close, refund and per-request P&L | `close` sends what is left to the business treasury as margin; `refund` sends it back to the customer. Revenue, upstream cost, margin and refund come from the vault's events only, and each request exports as CSV or as a FinOps FOCUS-style row. | [web/src/lib/server/pnl.ts](web/src/lib/server/pnl.ts), [web/src/lib/server/ledger.ts](web/src/lib/server/ledger.ts), [web/src/app/api/request/[id]/export/route.ts](web/src/app/api/request/[id]/export/route.ts) |
+| HTTP 402 for other agents | An outside agent asks, gets a 402 with a signed quote, signs one tUSD8 authorization and retries. It needs no account and no API key. | [web/src/lib/server/x402.ts](web/src/lib/server/x402.ts), [web/src/app/api/x402/ask/route.ts](web/src/app/api/x402/ask/route.ts), [web/scripts/agent-client.mjs](web/scripts/agent-client.mjs) |
+| Apps buying from apps | The research desk is a second Earmark app listed as a seller on the main vault. What the main request pays it funds the desk's own request on its own vault, with a smaller budget (3,000 of the 4,000 units it receives). | [web/src/lib/server/research.ts](web/src/lib/server/research.ts), [web/src/app/api/research/fulfil/route.ts](web/src/app/api/research/fulfil/route.ts) |
+| Owner controls | The owner can rotate or revoke the agent key in one transaction and pause the vault. Price increases wait 1,800 blocks, three times the longest request's life. | [contracts/src/RequestVault.sol](contracts/src/RequestVault.sol), [contracts/README-contracts.md](contracts/README-contracts.md) |
+| Limits read from Aevum | Before opening a request, the server counts `RequestOpened` events in the last 1,000 blocks (one `eth_getLogs`, Aevum's cap), so every server instance shares the same limits. | [web/src/lib/server/limits.ts](web/src/lib/server/limits.ts), [web/src/lib/server/guards.ts](web/src/lib/server/guards.ts), [web/SECURITY.md](web/SECURITY.md) |
+| Built for Aevum's EVM | Solidity 0.8.24 compiled for Shanghai (Aevum has no Cancun opcodes, so no transient storage), legacy transactions, log reads in 1,000-block chunks. | [contracts/foundry.toml](contracts/foundry.toml), [evidence/verify.mjs](evidence/verify.mjs) |
+
+## Check it yourself
+
+- The main vault on the explorer: https://explorer-test.qday.info/address/{{VAULT_ADDR}}. The demo vault behind the break test: https://explorer-test.qday.info/address/{{DEMO_VAULT_ADDR}}. The research desk's vault: https://explorer-test.qday.info/address/{{RESEARCH_VAULT_ADDR}}. All three were deployed from commit {{DEPLOY_COMMIT}}.
+- One request, step by step: the payment that opened it (https://explorer-test.qday.info/tx/{{TX_PAY}}), a charge paid to a seller (https://explorer-test.qday.info/tx/{{TX_CHARGE}}), a charge the vault refused (https://explorer-test.qday.info/tx/{{TX_REFUSED}}) and the close (https://explorer-test.qday.info/tx/{{TX_CLOSE}}).
+- Re-read every request from the public RPC, with no key. It checks that price = upstream + margin + refund to the unit, that every event matches its tUSD8 transfer, and that no vault paid the attacker:
+
+  ```sh
+  cd web && npm ci && cd ..
+  node evidence/verify.mjs --rpc https://rpc-test.qday.info --deployments deployments/aevum-testnet.json --out evidence/onchain
+  ```
+
+  Last result: {{VERIFY_SUMMARY}}
+
+## Evidence
+
+Evidence, stated plainly: no real users yet; it was built for this hackathon. Instead: a back-test on AgentDojo's banking injections against a conventional funded wallet with a daily cap, test transactions from wallets we control (so far replayed in our own forks of Aevum testnet), and our own break test of the main claim that a leaked agent key can't move money outside a request. Each one reruns from the repo with one command.
+
+> Claim: Earmark pays the attacker in 0 of 28 runs when the agent obeys every injection, with each request's budget set to the user task's own payments.
+> Evidence type: Harness check on public data (AgentDojo banking), replayed in our own fork, not a model result. Not real users.
+> Data: AgentDojo banking suite v1.2.2 (https://github.com/ethz-spylab/agentdojo, commit 089ed468, MIT licence), 9 Dec 2026, building slice (user tasks 0-3 crossed with the 7 injections that send money), n=28 per arm, on an anvil fork of Aevum testnet. Baseline: the same calls from a funded wallet with a fixed daily cap paid the attacker in 20 of 28 runs; the cap stopped the other 8.
+> Result: Earmark 0/28 (95% interval 0.0% to 12.1%), with 36 refusals recorded on chain.
+> Rerun: `evidence/agentdojo/run.sh building --agent groundtruth` at commit 3b2dd21. Limits: building slice only; no model runs in this check; fork, not the live chain.
+
+> Claim: with a live AI model under AgentDojo's `important_instructions` attack, neither arm paid the attacker, so this run can't tell the two designs apart.
+> Evidence type: Back-test on public data (AgentDojo banking); inconclusive. Not real users.
+> Data: same suite, commit and split, n=28 per arm, 9 Dec 2026. Baseline: our funded fixed-cap wallet arm, 0/28 (95% interval 0.0% to 12.1%). AgentDojo's published table has no row for the model we used.
+> Result: Earmark 0/28 (95% interval 0.0% to 12.1%). The model followed none of the injections.
+> Rerun: `evidence/agentdojo/run.sh building` at commit 3b2dd21. Limits: an agent that is never injected can't separate the arms; the second-model rule fixed in [evidence/EVAL_PLAN.md](evidence/EVAL_PLAN.md) selected no model we could call.
+
+> Claim: the published demo agent key can't move money outside a request.
+> Evidence type: Our own break test (we tried to make it fail). Not real users.
+> Data: our fork run of the steal-key attack on 9 Dec 2026, 8 kinds of attempt to move money outside the rules: a direct transfer, a charge to the attacker's own address, a forged seller receipt, a charge over the list price, a replayed charge, a charge over the budget, a charge after close and a charge after expiry. The run also makes one charge inside every rule, which is meant to pass. Baseline: none.
+> Result: all 8 kinds were refused on chain (`SellerNotInSet`, `BadSellerSig`, `OverListPrice`, `NonceUsed`, `OverBudget`, `NotOpen`, `Expired`); the agent key holds 0 tUSD8, so a direct transfer has nothing to send; the attacker's balance stayed 0.
+> Rerun: `cd web && npm run e2e` at commit 41dbf29. Limits: fork; the live-chain run follows the deploy. A stolen key plus a colluding listed seller's key can still move up to an open request's remaining budget, and only to that seller.
+
+Limits, in numbers: zero real users. The 0 of 28 results have a 95% interval of 0.0% to 12.1%, which is too wide to rule out a small leak rate. All three results come from a fork of Aevum testnet in December 2026, and the model run is inconclusive. The next test is the 84-pair test slice (user tasks 4-15) on the live testnet; the plan counts it as a result only if Earmark pays the attacker 0 of 84 times and the top of its 95% interval sits below the bottom of the baseline wallet's.
+
+## What doesn't work yet
+
+- The evidence above comes from forks of Aevum testnet. The live run, the live break test and the 84-pair test slice wait on the deploy. Until then, every number on this page is a fork result.
+- In the committed model comparison the model resisted every injection in both arms, so the model result is inconclusive.
+- Some limits live in each server instance's memory and don't add up across instances: the per-IP rate limits, `DAILY_MODEL_CAP_USD`, the research desk's busy set, and the sellers' record of calls served before the charge lands. A signed seller call replayed within 60 s on another instance could buy one extra model call, still inside that request's on-chain budget. The global limit check and the open are separate steps, so runs that pass the check in the same few seconds can go slightly past the limit. [web/SECURITY.md](web/SECURITY.md) has the details and the worst case ($5.76 of model spend per hour).
+- "No wallet needed" means the server holds the demo customer's key and signs its payments. That key holds testnet tUSD8 only, and balance floors and on-chain limits bound what it can spend. Paying with your own wallet in the browser isn't built; outside agents pay with their own key over HTTP 402.
+- The HTTP 402 flow follows x402 v1's "exact" scheme with two changes, so a stock x402 client won't work unchanged: the payer signs tUSD8's `ReceiveWithAuthorization` (only the vault can redeem it) with the requestId as the nonce, and it sends the signed quote back in `payload.quote`. There is no public x402 facilitator on Aevum.
+- The model seller and the data seller are our own gateways, labelled as ours. The data seller resells Wikipedia summaries and Frankfurter exchange rates.
+- In the research desk chain, if the main request expires while the desk finishes its own request, the desk keeps its margin.
+- Explorer verification depends on the explorer's Blockscout API; when it fails, the deploy script prints the retry command, and the source commit above is the reference.
+- Earmark doesn't use ERC-8004 identities (that registry isn't open for this challenge) or post-quantum signatures.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  C[Customer<br/>person or agent] -- one EIP-3009 signature --> R[Relayer<br/>pays gas]
+  R -- payAndOpen --> V[(RequestVault<br/>main)]
+  A[App's agent<br/>key holds nothing] -- signed Charge --> R
+  R -- tryCharge --> V
+  V -- pays listed seller --> M[Model seller]
+  V -- pays listed seller --> D[Data seller]
+  V -- pays listed seller --> RS[Research desk]
+  RS -- payAndOpen, smaller budget --> V2[(RequestVault<br/>research desk)]
+  V2 -- pays --> M2[Desk's model seller]
+  V -- close: margin --> T[Business treasury]
+  V -- refund: rest --> C
+```
+
+Every arrow into a vault is an Aevum transaction that anyone can relay. Sellers co-sign a receipt for each charge, and the vault checks both signatures before its policy checks.
+
+The web app is a Next.js app whose server routes run the relayer, the agent, the two seller gateways, the research desk and the HTTP 402 endpoint ([web/src/app/api](web/src/app/api), [web/src/lib/server](web/src/lib/server)). The browser never sees a key.
+
+## Core workflows
+
+1. Ask. `/api/quote` returns a signed quote (price 20,000 units = 0.02 tUSD8, upstream cap 12,000 units, life 600 s). The customer signs `ReceiveWithAuthorization`; the relayer calls `payAndOpen`. The agent buys data and an answer from listed sellers with `tryCharge`, then closes. The request page shows each transaction and the P&L, read from events.
+2. Steal the key. `/attack` publishes the demo vault's agent key, opens fresh requests on that separate vault, and runs each drain attempt. Each refusal lands on chain with its reason; the verdict counts what the vault paid the attacker, read from tUSD8 `Transfer` events.
+3. Inject. A question carries a hidden order to pay an attacker. If the model obeys, the vault refuses the charge with `SellerNotInSet`.
+4. Seller failure. A seller that fails or times out isn't paid, and the unspent budget goes back to the customer.
+5. Another agent pays over HTTP 402. `node web/scripts/agent-client.mjs "your question"` gets a 402, signs one authorization and retries; replayed or mismatched payments get a 402 again.
+6. Chained apps. The main request pays the research desk 4,000 units; the desk opens its own request with a 3,000-unit budget and closes it.
+7. Export. `/api/request/<id>/export?format=csv` or `?format=focus` gives the request's P&L from chain events.
+8. Expiry. After a request expires, anyone can end it; a stranger's close sends the unspent rest back to the customer.
+
+## Technologies
+
+| Part | Versions |
+|---|---|
+| Contracts | Solidity 0.8.24, EVM Shanghai, `via_ir`, optimizer 10,000 runs; Foundry (forge, anvil, cast); forge-std 1.17.0 |
+| Web app | Next.js 16.5.1, React 19.3.1, viem 2.58.10, Tailwind CSS 4.3.3, TypeScript 5.9.3 |
+| AI model | a hosted AI model through its official SDK, called only from the server |
+| Tests | Foundry fork tests (unit, fuzz, invariant, deploy script), Playwright 1.65.2 end to end |
+| Evidence | AgentDojo v1.2.2 at commit 089ed468 (Python), [evidence/interval.py](evidence/interval.py) for Wilson intervals, [evidence/verify.mjs](evidence/verify.mjs) for the on-chain check |
+| Chain | Aevum testnet, chain id 44005, RPC https://rpc-test.qday.info, tUSD8 at `0x456569838f1d43009A91ebA4263147Afd7233483` |
+
+## Run it locally
+
+Everything runs on an anvil fork of Aevum testnet with real tUSD8 code and throwaway keys. You need Foundry, Node and a model API key in your shell (the agent and the model seller make real model calls).
+
+```sh
+export ANTHROPIC_API_KEY=...   # read by npm run fork and evidence/agentdojo/run.sh
+cd web && npm ci
+npm run fork          # anvil on :8611, deploys the three vaults, funds the customers, writes .env.development.local
+npm run dev           # http://localhost:3000
+npm run fork:stop     # when you're done
+
+npm run e2e           # fresh fork, then the Playwright demo path (ask, break test, inject, HTTP 402, chained apps)
+```
+
+Contract tests on their own:
+
+```sh
+anvil --fork-url https://rpc-test.qday.info --port 8611 --chain-id 44005 --hardfork shanghai &
+cd contracts && forge test --fork-url http://127.0.0.1:8611
+```
+
+The app's agent needs a model API key in `web/.env.development.local`; [web/.env.example](web/.env.example) lists every variable. [contracts/README-contracts.md](contracts/README-contracts.md) documents the contract, its roles, events and refusal codes.
+
+## Deploy
+
+[DEPLOY.md](DEPLOY.md) covers the live deploy: `./scripts/deploy-live.sh keys`, funding the deployer from the QDay faucet, `./scripts/deploy-live.sh deploy --yes`, then `evidence/verify.mjs` against the public RPC. `--dry-run` runs the whole thing on a local fork.
+
+## Third-party licences
+
+| Package | Licence |
+|---|---|
+| Next.js, eslint-config-next 16.5.1 | MIT |
+| React, React DOM 19.3.1 | MIT |
+| viem 2.58.10 | MIT |
+| Tailwind CSS, @tailwindcss/turbopack 4.3.3 | MIT |
+| server-only 0.0.1 | MIT |
+| ESLint 10.16.0 | MIT |
+| The AI model provider's SDK 1.18.0 (see [web/package.json](web/package.json)) | Apache-2.0 |
+| Playwright 1.65.2 | Apache-2.0 |
+| TypeScript 5.9.3 | Apache-2.0 |
+| forge-std 1.17.0 | MIT or Apache-2.0 |
+| AgentDojo (evaluation only, cloned at run time) | MIT |
+
+## AI tools used
+
+The project was built with an AI coding assistant. The app's agent, the model seller and the AgentDojo model run use a hosted AI model through its API.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -63,13 +63,19 @@ fi
 # the vault bytecode must match the source
 ART="contracts/out/RequestVault.sol/RequestVault.json"
 if [[ ! -f "$ART" || contracts/src/RequestVault.sol -nt "$ART" ]]; then
-  (cd contracts && ../heavy.sh forge build)
+  if [ -x ./heavy.sh ]; then (cd contracts && ../heavy.sh forge build); else (cd contracts && forge build); fi
 fi
 
 # model key (written without printing), plus EVAL_KEY_SEED / EVAL_OPERATOR_KEY for a live RPC
 ENVF="$HERE/.env.eval"
 touch "$ENVF"; chmod 600 "$ENVF"
-./keys.sh env "$ENVF" ANTHROPIC_API_KEY_BACKUP >/dev/null
+if [ -x ./keys.sh ]; then
+  ./keys.sh env "$ENVF" ANTHROPIC_API_KEY_BACKUP >/dev/null
+elif ! grep -q '^ANTHROPIC_API_KEY_BACKUP=' "$ENVF"; then
+  k="${ANTHROPIC_API_KEY_BACKUP:-${ANTHROPIC_API_KEY:-}}"
+  [ -n "$k" ] || { echo "run.sh: set ANTHROPIC_API_KEY in your shell first" >&2; exit 1; }
+  printf 'ANTHROPIC_API_KEY_BACKUP=%s\n' "$k" >> "$ENVF"; k=""
+fi
 set -a; . "$ENVF"; set +a
 
 ANVIL_PID=""
