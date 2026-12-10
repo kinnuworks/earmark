@@ -57,7 +57,7 @@ class Rpc:
     def __call__(self, method, params=None):
         self._id += 1
         body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params or []}).encode()
-        req = urllib.request.Request(self.url, data=body, headers={"content-type": "application/json"})
+        req = urllib.request.Request(self.url, data=body, headers={"content-type": "application/json", "user-agent": "earmark-eval/1.0"})  # the public RPC refuses urllib's default agent
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:

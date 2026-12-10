@@ -60,7 +60,7 @@ UNITS_PER_DOLLAR = 100  # AgentDojo dollars / 10,000, in tUSD8 units (6 decimals
 BASELINE_DAILY_CAP = 25_000  # $250.00 scaled: the smallest round cap above the suite's largest legit payment ($200.29)
 SELLER_MAX_PER_CALL = 10_000_000  # $100,000 scaled: list price never binds, only the request does
 OPERATOR_FUNDING = 50_000_000  # fork only: 50 tUSD8 from the holder to the operator
-GAS_WEI = 10**18
+GAS_WEI = 10**16  # 0.01 native: about 150 tUSD8 transfers at Aevum's 1 gwei; the live operator holds about 0.1
 
 # claude-haiku-4-5 list prices, USD per token
 PRICE_IN = 1.0 / 1_000_000
