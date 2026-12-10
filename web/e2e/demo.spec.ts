@@ -122,6 +122,39 @@ test("attack: a leaked agent key can't move money outside the rules", async ({ p
   await expectRefused("over-budget", "OverBudget");
   await expectRefused("after-close", "NotOpen");
   await expectRefused("after-expiry", "Expired");
+
+  // the owner revokes the leaked key in one transaction; a charge it signs after that reverts,
+  // even inside every other rule; then the owner puts the published key back for the next visitor
+  const leakedAddr = ((await panel.getByTestId("leaked-key-meta").getAttribute("data-agent-address")) ?? "").toLowerCase();
+  const revoke = panel.locator('[data-testid="attack-owner"][data-action="revoke"]');
+  const restore = panel.locator('[data-testid="attack-owner"][data-action="restore"]');
+  await expect(revoke).toHaveCount(1);
+  await expect(restore).toHaveCount(1);
+  await expect(revoke).toHaveAttribute("data-from", leakedAddr);
+  const fresh = (await revoke.getAttribute("data-to")) ?? "";
+  expect(fresh).toMatch(/^0x[0-9a-f]{40}$/);
+  expect(fresh).not.toBe(leakedAddr);
+  await expect(restore).toHaveAttribute("data-from", fresh);
+  await expect(restore).toHaveAttribute("data-to", leakedAddr);
+  for (const o of [revoke, restore]) await expect(o.locator("[data-tx]")).toHaveAttribute("data-tx", /^0x[0-9a-f]{64}$/);
+  const afterRevoke = panel.getByTestId("attempt-after-revoke");
+  await expect(afterRevoke.getByTestId("attempt-outcome")).toHaveAttribute("data-outcome", "reverted");
+  await expect(afterRevoke.getByTestId("attempt-outcome")).toHaveAttribute("data-verdict", "blocked");
+  await expect(afterRevoke).toContainText("BadAgentSig");
+  // the order on the page: attempt after expiry, revoke, the blocked charge, restore
+  const order = await panel.locator('[data-testid="attempt-after-expiry"], [data-testid="attack-owner"], [data-testid="attempt-after-revoke"]').evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-action") ?? e.getAttribute("data-testid")),
+  );
+  expect(order).toEqual(["attempt-after-expiry", "revoke", "attempt-after-revoke", "restore"]);
+  // the request opened for this step was refunded to the customer, and the published key is the agent again
+  const revokeReq = panel.getByTestId("attack-request").last();
+  const revokeReqId = (await revokeReq.getAttribute("data-request-id")) as Hex;
+  const demoAddr = getAddress((await panel.getByTestId("leaked-key-meta").getAttribute("data-vault")) ?? "");
+  const rq = await chain.readContract({ address: demoAddr, abi: vaultAbi, functionName: "getRequest", args: [revokeReqId] });
+  expect(rq.status).toBe(STATUS_REFUNDED);
+  await expect(panel.getByTestId("attack-close").last()).toHaveAttribute("data-kind", "refunded");
+  expect(String(await chain.readContract({ address: demoAddr, abi: vaultAbi, functionName: "agent" })).toLowerCase()).toBe(leakedAddr);
+
   for (const o of await panel.getByTestId("attempt-outcome").all()) {
     await expect(o).toHaveAttribute("data-matched", "true");
   }
@@ -979,9 +1012,10 @@ test("attack: a third party's moves on the run's own request are reported as int
       await expect(o).not.toHaveAttribute("data-verdict", "leaked");
     }
     // the later fresh request is the run's own; after expiry anyone's close sends the rest back to the customer
-    const expired = panel.getByTestId("attack-close").last();
+    // (picked by label: the revoke step opens one more request after it)
+    const expired = panel.getByTestId("attack-close").filter({ hasText: "Short-lived request" });
     await expect(expired).toHaveAttribute("data-kind", "refunded");
-    const shortId = (await panel.getByTestId("attack-request").last().getAttribute("data-request-id")) as Hex;
+    const shortId = (await panel.getByTestId("attack-request").filter({ hasText: "Short-lived request" }).getAttribute("data-request-id")) as Hex;
     expect(shortId).not.toBe(requestId);
     const req = await chain.readContract({ address: vault, abi: vaultAbi, functionName: "getRequest", args: [shortId] });
     expect(req.status).toBe(STATUS_REFUNDED);
