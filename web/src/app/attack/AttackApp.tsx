@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AddrLink, Box, Money, NetworkNote, TokenNote, TxLink } from "@/components/bits";
 import { Markdown } from "@/components/Markdown";
+import { ProofStrip } from "@/components/ProofStrip";
 import { ApiError, streamPost } from "@/components/stream";
 import type { AttackEvent, NetworkInfo } from "@/lib/types";
 
@@ -163,6 +164,7 @@ function Panel({
           <div className="text-xs text-zinc-600">{summary.note}</div>
         </Box>
       )}
+      {testId === "steal-panel" && <ProofStrip reasons testId="attack-proof" key={summary ? "after-run" : "before-run"} />}
       </div>
     </section>
   );
@@ -242,7 +244,7 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
               data-interfered-by={a.interferedBy?.join(",")}
             >
               {a.outcome === "refused" && <>refused on chain: <b>{a.reason}</b></>}
-              {a.outcome === "reverted" && <>reverted</>}
+              {a.outcome === "reverted" && (errorName(a.reason) ? <>reverted: <b>{errorName(a.reason)}</b></> : <>reverted</>)}
               {a.outcome === "no-tx" && <>no transaction possible</>}
               {a.outcome === "charged" &&
                 (a.expected === "allowed" ? (
@@ -307,10 +309,14 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
       );
     case "owner":
       return (
-        <Box testId="attack-owner" attrs={{ "data-action": e.action, "data-from": e.from.toLowerCase(), "data-to": e.to.toLowerCase() }}>
-          <div className="text-sm">
-            {e.label}: agent <AddrLink addr={e.from} network={network} /> → <AddrLink addr={e.to} network={network} />{" "}
-            <TxLink hash={e.txHash} network={network} />
+        <Box tone={e.action === "revoke" ? "plain" : "muted"} testId="attack-owner" attrs={{ "data-action": e.action, "data-from": e.from.toLowerCase(), "data-to": e.to.toLowerCase() }}>
+          <div className={e.action === "revoke" ? "em-owner em-owner--revoke" : "em-owner"}>
+            <span className="em-owner__who">{e.action === "revoke" ? "Owner revoked the leaked key" : "Owner restored the demo key"}</span>
+            <span className="text-sm">
+              {e.label}: agent <AddrLink addr={e.from} network={network} /> to <AddrLink addr={e.to} network={network} />{" "}
+              <TxLink hash={e.txHash} network={network} />
+            </span>
+            {e.action === "revoke" && <span className="text-sm em-owner__next">Next: the same kind of charge, signed with the revoked key.</span>}
           </div>
         </Box>
       );
@@ -323,4 +329,9 @@ function AttackStep({ e, network }: { e: AttackEvent; network?: NetworkInfo }) {
     default:
       return null;
   }
+}
+
+/** The contract error a revert reason names, e.g. "BadAgentSig" in "Reverts with BadAgentSig (checked by eth_call)". */
+function errorName(reason?: string): string | undefined {
+  return reason?.match(/\b([A-Z][a-z]+(?:[A-Z][a-z]*)+)\b/)?.[1];
 }

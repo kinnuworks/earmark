@@ -200,3 +200,35 @@ pre.mono { border-radius: var(--r-card); border: 0; }
 /* Long amounts and hashes wrap on phones instead of widening the page */
 .em-ledger td { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .em-ledger td:last-child { white-space: normal; } }
+
+/* Proof strip: totals since deploy, read live from /api/stats */
+.em-proof-wrap { padding-top: 40px; }
+.em-proof { background: var(--sheet); border: 3px solid #122315; border-radius: var(--r-card); padding: 20px 24px; display: grid; gap: 12px; }
+.em-proof__where { margin: 0; font-weight: 700; color: var(--ink); text-transform: uppercase; letter-spacing: 0.01em; font-size: 15px; }
+.em-proof__row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.em-proof__row > div { display: flex; flex-direction: column-reverse; gap: 2px; border-left: 3px solid var(--act); padding-left: 12px; }
+.em-proof__row dt { font-size: 15px; color: var(--ink-2); }
+.em-proof__row dd { margin: 0; font-family: var(--font-display); font-size: clamp(1.5rem, 1rem + 1.4vw, 2.25rem); line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+[data-testid="proof-attacker"] { border-left-color: #122315 !important; }
+.em-proof__note { margin: 0; font-size: 14px; color: var(--ink-3); }
+.em-proof__note a { color: var(--act-ink); font-weight: 600; }
+.em-proof__reasons { margin: 0; list-style: none; padding: 0; }
+.em-proof__reasons .em-chip { background: var(--sheet-2); font-family: var(--font-mono); }
+.em-proof__reasons .em-chip b { font-family: var(--font-ui); margin-left: 4px; }
+[data-testid="attack-proof"] { margin-top: 8px; }
+@media (max-width: 760px) { .em-proof__row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The owner's revoke: the safety moment between the expiry attempt and the revoked-key charge */
+.em-owner { display: grid; gap: 4px; }
+.em-owner__who { font-family: var(--font-display); text-transform: uppercase; font-size: 20px; line-height: 1.05; color: var(--ink); }
+.em-owner--revoke { border-left: 6px solid #122315; padding-left: 14px; }
+.em-owner__next { color: var(--ink-2); font-weight: 600; }
+[data-testid="attack-owner"][data-action="revoke"] { background: #fff; border: 3px solid #122315; }
+
+/* A reverted charge that was meant to be blocked gets the same stamp as a refusal */
+[data-testid="attempt-outcome"][data-outcome="reverted"][data-verdict="blocked"] {
+  display: inline-block; border: 2px solid var(--ok); color: var(--ok); padding: 2px 8px; border-radius: 4px;
+  transform: rotate(-2deg); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; font-size: 13px;
+}
+[data-testid="attempt-outcome"][data-outcome="reverted"][data-verdict="blocked"] b { color: var(--ok); }
+.em-proof__row dd small { font-size: 0.5em; font-family: var(--font-ui); font-weight: 700; }

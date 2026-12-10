@@ -25,7 +25,7 @@
   --font-ui: var(--font-c2), "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-m), ui-monospace, Menlo, monospace;
   --fs-display: clamp(2.25rem, 0.9rem + 3.8vw, 4.25rem);
-  --fs-h2: clamp(2.25rem, 1.4rem + 3vw, 4.5rem);
+  --fs-h2: clamp(1.875rem, 1.2rem + 2vw, 3rem);
   --fs-h3: 1.5rem;
   --fs-lead: 1.125rem;
   --lh-display: 0.9;

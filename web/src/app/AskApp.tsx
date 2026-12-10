@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AddrLink, Box, Money, NetworkNote, TokenNote, TxLink, short } from "@/components/bits";
 import { ApiError, postJson, streamPost } from "@/components/stream";
+import { ProofStrip } from "@/components/ProofStrip";
 import { Timeline } from "@/components/Timeline";
 import { WalletPay } from "@/components/WalletPay";
 import { sampleEvents, sampleNetwork, sampleQuote, sampleRecent } from "@/lib/fixtures";
@@ -173,6 +174,10 @@ export function AskApp({ config }: { config: AskConfig }) {
         <div className="em-stage em-page">
           <RecentWindow recent={shownRecent} status={isPreview ? "shown" : recentStatus} />
         </div>
+      </div>
+
+      <div className="em-page em-proof-wrap">
+        <ProofStrip />
       </div>
 
       <div className="em-page">
