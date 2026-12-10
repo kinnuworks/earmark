@@ -1380,3 +1380,28 @@ test("stats: totals across the three vaults come from chain, and no vault ever p
   expect(after.paidToAttackerUnits).toBe("0");
   expect(after.source).toBe("rpc"); // a local fork: the explorer can't see it
 });
+
+test("rpc flakes: a send the node rejects is resent as the same signed tx, so nothing runs twice and the ask still closes", async ({ request }) => {
+  test.setTimeout(240_000);
+  // dev hook: the next send is broadcast and then reported as failed (the dangerous case), the one after fails before broadcast
+  const q = await request.post("/api/dev/rpc-flake", { data: { modes: ["after-broadcast", "before-broadcast"] } });
+  expect(q.ok()).toBeTruthy();
+  const quote = await (await request.post("/api/quote", { data: { question: "What is EIP-3009?" } })).json();
+  const r = await request.post("/api/ask", { data: { quoteId: quote.quote.quoteId }, timeout: 200_000 });
+  const events = (await r.text()).trim().split("\n").map((l) => JSON.parse(l));
+  const done = events.at(-1);
+  expect(done, JSON.stringify(events.filter((e) => e.type === "error"))).toMatchObject({ type: "done", final: "answered" });
+  const left = await (await request.get("/api/dev/rpc-flake")).json();
+  expect(left.pending).toEqual([]); // both flakes were hit
+  // on chain: one open, one Charged per charged purchase, no Refused (a doubled charge would show as NonceUsed), one close
+  const status = await (await request.get("/api/status")).json();
+  const logs = parseEventLogs({
+    abi: vaultAbi,
+    logs: await chain.getLogs({ address: status.network.vault, fromBlock: BigInt(events.find((e) => e.type === "payment")?.block ?? 0) - 5n }),
+  }).filter((l) => (l.args as { requestId?: string }).requestId === done.requestId);
+  const count = (n: string) => logs.filter((l) => l.eventName === n).length;
+  expect(count("RequestOpened")).toBe(1);
+  expect(count("Charged")).toBe(events.filter((e) => e.type === "purchase" && e.outcome === "charged").length);
+  expect(count("Refused")).toBe(0);
+  expect(count("Closed")).toBe(1);
+});
