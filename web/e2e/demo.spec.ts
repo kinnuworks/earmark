@@ -1240,3 +1240,22 @@ test("markdown: answers render bold, italics, code, links and lists only, and ne
   expect(blocks[1]).toEqual({ t: "ul", items: [[{ t: "strong", c: [{ t: "text", v: "USD" }] }, { t: "text", v: " 1" }], [{ t: "text", v: "EUR 0.92" }]] });
   expect(blocks[3]).toEqual({ t: "p", lines: [[{ t: "strong", c: [{ t: "text", v: "Note" }] }], [{ t: "text", v: "Done." }]] });
 });
+
+test("stats: totals across the three vaults come from chain, and no vault ever paid the attacker", async ({ request }) => {
+  test.setTimeout(240_000);
+  const before = (await (await request.get("/api/stats")).json()).stats;
+  expect(before.vaults.map((v: { name: string }) => v.name)).toEqual(["main", "demo", "research"]);
+  expect(before.paidToAttackerUnits).toBe("0");
+  // one paid question through the API, then the counts must move by what it did on chain
+  const q = await (await request.post("/api/quote", { data: { question: "What is EIP-3009?" } })).json();
+  const r = await request.post("/api/ask", { data: { quoteId: q.quote.quoteId }, timeout: 200_000 });
+  const events = (await r.text()).trim().split("\n").map((l) => JSON.parse(l));
+  expect(events.at(-1)).toMatchObject({ type: "done", final: "answered" });
+  await new Promise((res) => setTimeout(res, 31_000)); // the stats cache lasts 30 s
+  const after = (await (await request.get("/api/stats")).json()).stats;
+  expect(after.totals.requests).toBeGreaterThanOrEqual(before.totals.requests + 1);
+  expect(after.totals.closed).toBeGreaterThanOrEqual(before.totals.closed + 1);
+  expect(after.totals.charges).toBeGreaterThanOrEqual(before.totals.charges + 2);
+  expect(after.paidToAttackerUnits).toBe("0");
+  expect(after.source).toBe("rpc"); // a local fork: the explorer can't see it
+});
