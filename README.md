@@ -18,6 +18,18 @@ Try it in 30 seconds:
 
 An AI app's agent usually spends from a funded API key or wallet that no customer payment limits, so a leaked key, a loop or a prompt injection runs up bills nobody paid for. GitGuardian counted 1,275,105 leaked AI-service secrets in 2025 ([State of Secrets Sprawl 2026](https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/)), and one developer reported a leaked key going past a $600 monthly hard limit within 34 minutes ([OpenAI community forum](https://community.openai.com/t/1385860), a self-report). With Earmark the agent's key holds nothing. It can only spend what a customer paid for the request in front of it, with the sellers, cap and expiry that customer signed.
 
+## Who it's for, and why now
+
+Earmark is for teams that build AI apps or agents which sell answers per request and pay model, data and tool APIs to produce them. That includes apps that resell model calls and the aggregators that bill them. OpenRouter charges 5.5% on card top-ups and 5% on crypto ([FAQ](https://openrouter.ai/docs/faq)), and Ramp sells AI token spend limits "by person, key, department, or company" ([Ramp](https://ramp.com/ai-token-spend-management)). Both are limits on a funded balance. Earmark has no balance to limit: money exists for the agent only inside a request a customer paid for.
+
+Why now:
+- 91.3% of the 80 AI agent companies Orb studied price by usage ([Orb, 2026](https://withorb.com/blog/ai-agent-pricing-trends)).
+- x402 added a metered `upto` scheme that names LLM tokens ([x402 specs](https://github.com/x402-foundation/x402)).
+- QDay's own agent payment layer, Signet ("owners approve spending sessions with a budget, permissions and an expiry"), is marked "Coming soon" ([qday.io/signet](https://qday.io/signet), read 9 Dec 2026). Earmark runs that pattern on Aevum testnet today, at the level of a single paid request.
+- On the OpenAI developer forum, a public thread asks for caps that hold: "Please make it possible to set a hard limit as well." ([OpenAI forum](https://community.openai.com/t/1370125)). LiteLLM has an open bug titled "Concurrent requests can bypass max_budget_per_session before spend is recorded" ([#34732](https://github.com/BerriAI/litellm/issues/34732)).
+
+How it would make money: a small fee per closed request. That's our plan, not something tested; there are no real users yet.
+
 ## How it uses Aevum
 
 | Feature | What it does here | Code |
@@ -36,7 +48,8 @@ An AI app's agent usually spends from a funded API key or wallet that no custome
 ## Check it yourself
 
 - The main vault on the explorer: https://explorer-test.qday.info/address/0xBBDd9CAEE317e09a5247e89120C22cF22933517d. The demo vault behind the break test: https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3. The research desk's vault: https://explorer-test.qday.info/address/0x8420fB13dbf0b35067ceF9a95861300cD0B08957. All three were deployed from commit c35499ee87d08efb13fed9099f0a55a8e3902c34.
-- Every request on the main vault, with its payment, each charge, each refusal and the close, is on the vault's explorer page above.
+- One paid question on the live app, step by step: the payment that opened it (https://explorer-test.qday.info/tx/0x648ec9e2768a52868a7201ca20d35bb3ec17c20327cfc3f170e484f87eadfeb7), a model call paid to a listed seller (https://explorer-test.qday.info/tx/0x4bd455bf48889a54105dd4fc67e91573f0d9276d6ea1c708618161e493b92bcd), the research desk's charge, which opened the desk's own request on its own vault (https://explorer-test.qday.info/tx/0x5b161b2f57c170c6a2af42c9f43d3ccabdbc2c7393725afcd459195d9bc0aee6), and the close that sent the margin to the treasury (https://explorer-test.qday.info/tx/0xc25637e74283067854ef51ce46ab2e4b40b7d0f3724a1b98d65796656ce7c439): revenue 20,000 units, upstream 7,361, margin 12,639.
+- The break test on the live chain, where the published demo key tried to pay the attacker and the vault refused: SellerNotInSet (https://explorer-test.qday.info/tx/0xc631cf5780eec62dc1e6225d719257453c90bb1cc39d2d390936ca85ae425405), OverListPrice (https://explorer-test.qday.info/tx/0xaad51e7cecdc68e6881ca8883d4b3d5a9c44f6ddcfff0c1f17441bb5c362744a), NonceUsed (https://explorer-test.qday.info/tx/0x372a60a96551b1024243c9ea254f712276077371eace660903da1e323e55b6f1), OverBudget (https://explorer-test.qday.info/tx/0x36d95e2dbf3c4800dd7824775a50d44b53e133daf5d1bab458e0e7ab40dc6fc1), NotOpen (https://explorer-test.qday.info/tx/0x599be586c1492dafec39fa625fe772d5e304746c0d8028bae7d106030699c536) and Expired (https://explorer-test.qday.info/tx/0xf2c4abd484e10ce76a4afaca6c0c81c9de5b99a446c30608ae1a944dcf0c2c48).
 - Re-read every request from the public RPC, with no key. It checks that price = upstream + margin + refund to the unit, that every event matches its tUSD8 transfer, and that no vault paid the attacker:
 
   ```sh
