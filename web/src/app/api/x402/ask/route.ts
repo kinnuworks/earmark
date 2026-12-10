@@ -2,7 +2,7 @@ import { runAsk } from "@/lib/server/agent";
 import { network } from "@/lib/server/chain";
 import { AppError } from "@/lib/server/errors";
 import { jsonError, readJson } from "@/lib/server/http";
-import { assertNotBusy, assertRelayerFloor } from "@/lib/server/guards";
+import { assertChainLive, assertNotBusy, assertRelayerFloor } from "@/lib/server/guards";
 import { assertModelBudget, rateLimit } from "@/lib/server/limits";
 import {
   X402Error,
@@ -76,6 +76,7 @@ export async function POST(req: Request) {
     assertModelBudget(); // per instance
     await assertRelayerFloor();
     // x402 opens by outside payers on chain over the last 1,000 blocks, shared by every instance
+    await assertChainLive();
     await assertNotBusy("x402");
   } catch (e) {
     return jsonError(e);

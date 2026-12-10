@@ -36,6 +36,7 @@ export type ErrorCode =
   | "seller-failed"
   | "quote-expired"
   | "bad-input"
+  | "chain-stalled"
   | "chain";
 
 export interface NetworkInfo {

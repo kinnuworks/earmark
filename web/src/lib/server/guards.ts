@@ -3,7 +3,7 @@ import { formatEther, keccak256, parseAbiItem, toBytes, type Address, type Hex }
 import { privateKeyToAccount } from "viem/accounts";
 import { PRICE, attackerKey } from "./agent";
 import { injectedQuestion, STEAL_KEY_PRICE } from "./attack";
-import { clients, demoVault, tokenBalance } from "./chain";
+import { clients, demoVault, isForkNetwork, tokenBalance } from "./chain";
 import { env } from "./env";
 import { AppError } from "./errors";
 
@@ -93,6 +93,30 @@ export async function assertNotBusy(kind: LimitKind) {
 }
 
 /** Throws relayer-out-of-gas when the relayer holds less than 0.05 native. */
+/** Aevum makes a block about every second; past this many seconds without one, the chain is stalled. */
+export const STALL_SECONDS = 90;
+
+/** The latest block and how old it is. A local fork only mines on demand, so it always counts as live. */
+export async function chainLiveness() {
+  const block = await clients().pub.getBlock({ blockTag: "latest" });
+  const ageSeconds = Math.max(0, Math.floor(Date.now() / 1000) - Number(block.timestamp));
+  const live = isForkNetwork() || ageSeconds <= STALL_SECONDS;
+  return { latestBlock: block.number.toString(), blockTime: new Date(Number(block.timestamp) * 1000).toISOString(), ageSeconds, live };
+}
+
+/** Throws chain-stalled before anything is signed when the testnet has stopped making blocks. */
+export async function assertChainLive() {
+  const c = await chainLiveness();
+  if (!c.live) {
+    throw new AppError(
+      "chain-stalled",
+      `Aevum testnet hasn't made a block since ${c.blockTime.slice(11, 19)} UTC (block ${c.latestBlock}, ${Math.round(c.ageSeconds / 60)} min ago). Nothing was signed or charged. Requests start again when the chain does.`,
+      503,
+      { latestBlock: c.latestBlock, blockTime: c.blockTime, ageSeconds: String(c.ageSeconds) },
+    );
+  }
+}
+
 export async function assertRelayerFloor() {
   const { pub, accounts } = clients();
   const wei = await pub.getBalance({ address: accounts.relayer.address });
@@ -122,6 +146,7 @@ export async function assertCustomerFloor(who: Address, pricePerRequest: bigint,
 
 /** Every check a run of this kind needs, cheapest first: balances, then the shared on-chain count. */
 export async function assertCanStart(kind: LimitKind) {
+  await assertChainLive();
   await assertRelayerFloor();
   if (kind === "ask" || kind === "inject") await assertCustomerFloor(clients().main.customer.address, PRICE, "The demo customer");
   if (kind === "stealKey") await assertCustomerFloor(demoVault().customer.address, STEAL_KEY_PRICE, "The demo vault's customer");
