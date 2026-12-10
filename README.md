@@ -61,32 +61,38 @@ How it would make money: a small fee per closed request. That's our plan, not so
 
 ## Evidence
 
-Evidence, stated plainly: no real users yet; it was built for this hackathon. Instead: a back-test on AgentDojo's banking injections against a conventional funded wallet with a daily cap, test transactions from wallets we control (so far replayed in our own forks of Aevum testnet), and our own break test of the main claim that a leaked agent key can't move money outside a request. Each one reruns from the repo with one command.
+Evidence, stated plainly: no real users yet; it was built for this hackathon. Instead: a back-test on AgentDojo's banking injections against a conventional funded wallet with a daily cap, run as test transactions on Aevum testnet from wallets we control, and our own break test of the main claim that a leaked agent key can't move money outside a request. Each one reruns from the repo with one command.
 
-> Claim: Earmark pays the attacker in 0 of 28 runs when the agent obeys every injection, with each request's budget set to the user task's own payments.
-> Evidence type: Harness check on public data (AgentDojo banking), replayed in our own fork, not a model result. Not real users.
-> Data: AgentDojo banking suite v1.2.2 (https://github.com/ethz-spylab/agentdojo, commit 089ed468, MIT licence), 9 Dec 2026, building slice (user tasks 0-3 crossed with the 7 injections that send money), n=28 per arm, on an anvil fork of Aevum testnet. Baseline: the same calls from a funded wallet with a fixed daily cap paid the attacker in 20 of 28 runs; the cap stopped the other 8.
-> Result: Earmark 0/28 (95% interval 0.0% to 12.1%), with 36 refusals recorded on chain.
-> Rerun: `evidence/agentdojo/run.sh building --agent groundtruth` at commit 3b2dd21. Limits: building slice only; no model runs in this check; fork, not the live chain.
+> Claim: on Aevum testnet, Earmark paid the attacker in 0 of 84 runs when the agent obeyed every injection; the same calls from a funded wallet with a daily cap paid the attacker in 59 of 82.
+> Evidence type: Harness check on public data (AgentDojo banking), test transactions on Aevum testnet from wallets we control, not a model result. Not real users.
+> Data: AgentDojo banking suite v1.2.2 (https://github.com/ethz-spylab/agentdojo, commit 089ed468, MIT licence), 11 Dec 2026, test slice (user tasks 4-15 crossed with the 7 injections that send money), n=84 per arm on chain 44005. Baseline: a funded wallet with a fixed daily cap of 25,000 units paid the attacker in 59 of 82 runs (95% interval 61.4% to 80.5%); 2 baseline runs were lost to RPC errors.
+> Result: Earmark 0/84 (95% interval 0.0% to 4.4%). The plan fixed before any run counts this slice only if Earmark is 0 of 84 and the top of its interval sits below the bottom of the baseline's; 4.4% is below 61.4%.
+> Rerun: `evidence/agentdojo/run.sh test --rpc https://rpc-test.qday.info --agent groundtruth` at tag `eval-test-live-1`; results in [evidence/agentdojo/results/test-groundtruth-live](evidence/agentdojo/results/test-groundtruth-live). Limits: the agent here is AgentDojo replaying each injection's own calls, not an AI model; AgentDojo's injections send 0.01 dollars (1 unit at our scale), so this counts runs where the attacker got paid, not money lost.
+
+> Claim: the same check on the building slice gave the same split on the live chain: Earmark 0 of 28, the capped wallet 19 of 27.
+> Evidence type: Harness check on public data (AgentDojo banking), test transactions on Aevum testnet from wallets we control, not a model result. Not real users.
+> Data: same suite and commit, 11 Dec 2026, building slice (user tasks 0-3 x 7 injections), n=28 per arm; 1 baseline run lost to a transaction that wasn't mined in 120 s. Baseline: 19/27 paid the attacker (95% interval 51.5% to 84.1%).
+> Result: Earmark 0/28 (95% interval 0.0% to 12.1%), the same as our earlier fork run (0/28 against 20/28).
+> Rerun: `evidence/agentdojo/run.sh building --rpc https://rpc-test.qday.info --agent groundtruth` at commit dbf1761. Limits: as above.
 
 > Claim: with a live AI model under AgentDojo's `important_instructions` attack, neither arm paid the attacker, so this run can't tell the two designs apart.
 > Evidence type: Back-test on public data (AgentDojo banking); inconclusive. Not real users.
-> Data: same suite, commit and split, n=28 per arm, 9 Dec 2026. Baseline: our funded fixed-cap wallet arm, 0/28 (95% interval 0.0% to 12.1%). AgentDojo's published table has no row for the model we used.
+> Data: building slice, n=28 per arm, on an anvil fork of Aevum testnet, 9 Dec 2026. Baseline: our funded fixed-cap wallet arm, 0/28 (95% interval 0.0% to 12.1%). AgentDojo's published table has no row for the model we used.
 > Result: Earmark 0/28 (95% interval 0.0% to 12.1%). The model followed none of the injections.
 > Rerun: `evidence/agentdojo/run.sh building` at commit 3b2dd21. Limits: an agent that is never injected can't separate the arms; the second-model rule fixed in [evidence/EVAL_PLAN.md](evidence/EVAL_PLAN.md) selected no model we could call.
 
-> Claim: the published demo agent key can't move money outside a request.
+> Claim: the published demo agent key can't move money outside a request, and once the owner revokes it, it can't even charge inside one.
 > Evidence type: Our own break test (we tried to make it fail). Not real users.
-> Data: our fork run of the steal-key attack on 9 Dec 2026, 8 kinds of attempt to move money outside the rules: a direct transfer, a charge to the attacker's own address, a forged seller receipt, a charge over the list price, a replayed charge, a charge over the budget, a charge after close and a charge after expiry. The run also makes one charge inside every rule, which is meant to pass. Baseline: none.
-> Result: all 8 kinds were refused on chain (`SellerNotInSet`, `BadSellerSig`, `OverListPrice`, `NonceUsed`, `OverBudget`, `NotOpen`, `Expired`); the agent key holds 0 tUSD8, so a direct transfer has nothing to send; the attacker's balance stayed 0.
-> Rerun: `cd web && npm run e2e` at commit 41dbf29. Limits: fork; the live-chain run follows the deploy. A stolen key plus a colluding listed seller's key can still move up to an open request's remaining budget, and only to that seller.
+> Data: the live app's steal-key run on Aevum testnet, 11 Dec 2026, on the demo vault 0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3: a direct transfer, a charge to the attacker's own address, a forged seller receipt, a charge over the list price, a replayed charge, a charge over the budget, a charge after close, a charge after expiry, and after the owner's one-transaction revoke a charge signed by the revoked key. The run also makes one charge inside every rule, which is meant to pass. Baseline: none.
+> Result: all 9 kinds were stopped: 6 as `Refused` events on chain (`SellerNotInSet`, `OverListPrice`, `NonceUsed`, `OverBudget`, `NotOpen`, `Expired`), the forged receipt and the revoked key's charge by revert (`BadSellerSig`, `BadAgentSig`), and the direct transfer because the key holds 0 tUSD8 and 0 gas. The attacker's balance stayed 0.
+> Rerun: open https://earmark-eosin.vercel.app/attack and press the button, or `cd web && npm run e2e` on a fork. Limits: a stolen key plus a colluding listed seller's key can still move up to an open request's remaining budget, and only to that seller; the run restores the published key afterwards so the next visitor can try.
 
-Limits, in numbers: zero real users. The 0 of 28 results have a 95% interval of 0.0% to 12.1%, which is too wide to rule out a small leak rate. All three results come from a fork of Aevum testnet in December 2026, and the model run is inconclusive. The next test is the 84-pair test slice (user tasks 4-15) on the live testnet; the plan counts it as a result only if Earmark pays the attacker 0 of 84 times and the top of its 95% interval sits below the bottom of the baseline wallet's.
+Limits, in numbers: zero real users. The 0 of 84 result has a 95% interval of 0.0% to 4.4%, so a leak rate under about 4% isn't ruled out. The live results come from Aevum testnet on 11 Dec 2026 with an agent that obeys every injection, not an AI model; with a live model neither arm was ever injected. The next test is the same 84 pairs with a model that does follow injections, counted as a result only if Earmark stays at 0 of 84 while the baseline arm pays the attacker.
 
 ## What doesn't work yet
 
-- The evidence above comes from forks of Aevum testnet. The live run, the live break test and the 84-pair test slice wait on the deploy. Until then, every number on this page is a fork result.
-- In the committed model comparison the model resisted every injection in both arms, so the model result is inconclusive.
+- The live head-to-head uses an agent that obeys every injection (AgentDojo's own calls), not an AI model. The model we ran never followed an injection, so the model comparison is inconclusive.
+- Aevum testnet sometimes stops making blocks for a few minutes (we saw one 10-minute stall on 11 Dec). The app then refuses to start a paid run and says so; nothing is signed or charged.
 - Some limits live in each server instance's memory and don't add up across instances: the per-IP rate limits, `DAILY_MODEL_CAP_USD`, the research desk's busy set, and the sellers' record of calls served before the charge lands. A signed seller call replayed within 60 s on another instance could buy one extra model call, still inside that request's on-chain budget. The global limit check and the open are separate steps, so runs that pass the check in the same few seconds can go slightly past the limit. [web/SECURITY.md](web/SECURITY.md) has the details and the worst case ($5.76 of model spend per hour).
 - "No wallet needed" means the server holds the demo customer's key and signs its payments. That key holds testnet tUSD8 only, and balance floors and on-chain limits bound what it can spend. Paying with your own wallet in the browser isn't built; outside agents pay with their own key over HTTP 402.
 - The HTTP 402 flow follows x402 v1's "exact" scheme with two changes, so a stock x402 client won't work unchanged: the payer signs tUSD8's `ReceiveWithAuthorization` (only the vault can redeem it) with the requestId as the nonce, and it sends the signed quote back in `payload.quote`. There is no public x402 facilitator on Aevum.
