@@ -1,0 +1,146 @@
+{
+  "network": {
+    "name": "Aevum testnet",
+    "chainId": 44005,
+    "rpc": "https://rpc-test.qday.info",
+    "explorer": "https://explorer-test.qday.info"
+  },
+  "token": {
+    "symbol": "tUSD8",
+    "decimals": 6,
+    "address": "0x456569838f1d43009A91ebA4263147Afd7233483",
+    "explorer": "https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483"
+  },
+  "commit": "c35499ee87d08efb13fed9099f0a55a8e3902c34",
+  "commitDirty": false,
+  "deployedAt": "2026-12-10T22:32:26.263Z",
+  "deployBlock": 5367006,
+  "owner": "0x8243F3198682db383bff74D53c692078cac67c98",
+  "contracts": {
+    "main": {
+      "address": "0xBBDd9CAEE317e09a5247e89120C22cF22933517d",
+      "deployTx": "0x75d777f58d95d82d09e1c562a50c13eb8f66c5c390cf961e7853be107bf94409",
+      "deployBlock": 5367006,
+      "gasUsed": 2922139,
+      "owner": "0x8243F3198682db383bff74D53c692078cac67c98",
+      "agent": "0x42572D82132485eE4629b8CeB2053bfDE4a210Fe",
+      "treasury": "0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1",
+      "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "priceDelayBlocks": 1800,
+      "sellers": {
+        "modelSeller": {
+          "address": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "maxPricePerCall": "5000"
+        },
+        "dataSeller": {
+          "address": "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+          "maxPricePerCall": "1000"
+        },
+        "researchSeller": {
+          "address": "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+          "maxPricePerCall": "4000"
+        }
+      },
+      "explorer": "https://explorer-test.qday.info/address/0xBBDd9CAEE317e09a5247e89120C22cF22933517d",
+      "deployTxExplorer": "https://explorer-test.qday.info/tx/0x75d777f58d95d82d09e1c562a50c13eb8f66c5c390cf961e7853be107bf94409",
+      "verified": "verified"
+    },
+    "demo": {
+      "address": "0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3",
+      "deployTx": "0x467361de2dc24199847c8aa3e4acd553ea46acc00a21598772ea8ed95a446806",
+      "deployBlock": 5367008,
+      "gasUsed": 2897376,
+      "owner": "0x8243F3198682db383bff74D53c692078cac67c98",
+      "agent": "0x70A3957B7461eDC857C1c9aA00e0bf5264C2f70c",
+      "treasury": "0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1",
+      "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "priceDelayBlocks": 1800,
+      "sellers": {
+        "modelSeller": {
+          "address": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+          "maxPricePerCall": "5000"
+        },
+        "dataSeller": {
+          "address": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "maxPricePerCall": "1000"
+        }
+      },
+      "explorer": "https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3",
+      "deployTxExplorer": "https://explorer-test.qday.info/tx/0x467361de2dc24199847c8aa3e4acd553ea46acc00a21598772ea8ed95a446806",
+      "verified": "verified"
+    },
+    "research": {
+      "address": "0x8420fB13dbf0b35067ceF9a95861300cD0B08957",
+      "deployTx": "0xebb7a18f24d304d7bde6294918a986a552d02534a3c96bc86f0705b943e21ce2",
+      "deployBlock": 5367010,
+      "gasUsed": 2872637,
+      "owner": "0x8243F3198682db383bff74D53c692078cac67c98",
+      "agent": "0xeFeEF5675b4AD5d12EeA03f27618102689c42637",
+      "treasury": "0x8b205e96c0844c4D548B68d8212D3d3B53D190fB",
+      "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "priceDelayBlocks": 1800,
+      "sellers": {
+        "modelSeller": {
+          "address": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "maxPricePerCall": "3000"
+        }
+      },
+      "explorer": "https://explorer-test.qday.info/address/0x8420fB13dbf0b35067ceF9a95861300cD0B08957",
+      "deployTxExplorer": "https://explorer-test.qday.info/tx/0xebb7a18f24d304d7bde6294918a986a552d02534a3c96bc86f0705b943e21ce2",
+      "verified": "verified"
+    }
+  },
+  "roles": {
+    "deployerAndOwner": "0x8243F3198682db383bff74D53c692078cac67c98",
+    "relayer": "0x1e429bC43Db7Fe9312779BBE04FC83f49F7ff7Bf",
+    "treasury": "0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1",
+    "researchTreasury": "0x8b205e96c0844c4D548B68d8212D3d3B53D190fB",
+    "demoCustomer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+    "demoVaultCustomer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+    "x402Client": "0xd36F13d44a511de6e05b20338d77B9fDBa7e4A3b",
+    "agent": "0x42572D82132485eE4629b8CeB2053bfDE4a210Fe",
+    "demoAgent": "0x70A3957B7461eDC857C1c9aA00e0bf5264C2f70c",
+    "researchAgent": "0xeFeEF5675b4AD5d12EeA03f27618102689c42637",
+    "researchSeller": "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+    "attacker": "0x6765BFB8CC23A93c69349FDE97747da71D247c32"
+  },
+  "attacker": {
+    "address": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+    "note": "the public break-test attacker: keccak256(\"earmark demo attacker v1\"); not a secret",
+    "explorer": "https://explorer-test.qday.info/address/0x6765BFB8CC23A93c69349FDE97747da71D247c32"
+  },
+  "funding": [
+    {
+      "kind": "native",
+      "to": "0x1e429bC43Db7Fe9312779BBE04FC83f49F7ff7Bf",
+      "role": "relayer",
+      "amount": "880760000000000000",
+      "tx": "0x3b31f644f3d3f4e892527795b91764399f5be2cac71cf370904f3456aa093a89",
+      "explorer": "https://explorer-test.qday.info/tx/0x3b31f644f3d3f4e892527795b91764399f5be2cac71cf370904f3456aa093a89"
+    },
+    {
+      "kind": "tusd8",
+      "to": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "role": "demoCustomer",
+      "amount": "2000000",
+      "tx": "0x21c968c0f490a81af4d305baab2868a1db2a9243b844432c667ddd57fb6ff5f7",
+      "explorer": "https://explorer-test.qday.info/tx/0x21c968c0f490a81af4d305baab2868a1db2a9243b844432c667ddd57fb6ff5f7"
+    },
+    {
+      "kind": "tusd8",
+      "to": "0xd36F13d44a511de6e05b20338d77B9fDBa7e4A3b",
+      "role": "client",
+      "amount": "1000000",
+      "tx": "0xd7b429008f560c44ded120c547e2847aebbf9b9ebeb560828ac73312b1e84af9",
+      "explorer": "https://explorer-test.qday.info/tx/0xd7b429008f560c44ded120c547e2847aebbf9b9ebeb560828ac73312b1e84af9"
+    },
+    {
+      "kind": "tusd8",
+      "to": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "role": "demoVaultCustomer",
+      "amount": "1000000",
+      "tx": "0xdca3326b6a8a9c069807f6f629918d9778de57141b1d9b0135c505e2dc5b89e2",
+      "explorer": "https://explorer-test.qday.info/tx/0xdca3326b6a8a9c069807f6f629918d9778de57141b1d9b0135c505e2dc5b89e2"
+    }
+  ]
+}
