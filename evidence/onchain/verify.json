@@ -3,44 +3,44 @@
   "rpc": "https://rpc-test.qday.info",
   "chainId": 44005,
   "fromBlock": "5367006",
-  "toBlock": "5367295",
+  "toBlock": "5369685",
   "deployment": {
     "file": "deployments/aevum-testnet.json",
     "commit": "c35499ee87d08efb13fed9099f0a55a8e3902c34",
     "deployBlock": 5367006
   },
-  "checks": 10,
+  "checks": 25,
   "failures": [],
   "totals": {
-    "opened": 0,
-    "charges": 0,
-    "refused": 0,
-    "closed": 0,
-    "refunded": 0,
-    "open": 0,
-    "revenue": "0",
-    "upstream": "0",
-    "margin": "0",
-    "refunds": "0",
-    "held": "0"
+    "opened": 15,
+    "charges": 18,
+    "refused": 26,
+    "closed": 9,
+    "refunded": 4,
+    "open": 2,
+    "revenue": "194000",
+    "upstream": "25845",
+    "margin": "99155",
+    "refunds": "40000",
+    "held": "29000"
   },
   "vaults": {
     "main": {
       "address": "0xBBDd9CAEE317e09a5247e89120C22cF22933517d",
       "explorer": "https://explorer-test.qday.info/address/0xBBDd9CAEE317e09a5247e89120C22cF22933517d",
-      "opened": 0,
-      "charges": 0,
-      "refused": 0,
-      "closed": 0,
+      "opened": 5,
+      "charges": 12,
+      "refused": 2,
+      "closed": 4,
       "refunded": 0,
-      "open": 0,
-      "revenue": "0",
-      "upstream": "0",
-      "margin": "0",
+      "open": 1,
+      "revenue": "100000",
+      "upstream": "19927",
+      "margin": "60073",
       "refunds": "0",
-      "held": "0",
-      "totalHeld": "0",
-      "balance": "0",
+      "held": "20000",
+      "totalHeld": "20000",
+      "balance": "20000",
       "donations": "0",
       "unexplainedOutflows": [],
       "directDeposits": []
@@ -48,19 +48,19 @@
     "demo": {
       "address": "0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3",
       "explorer": "https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3",
-      "opened": 0,
-      "charges": 0,
-      "refused": 0,
-      "closed": 0,
-      "refunded": 0,
-      "open": 0,
-      "revenue": "0",
-      "upstream": "0",
-      "margin": "0",
-      "refunds": "0",
-      "held": "0",
-      "totalHeld": "0",
-      "balance": "0",
+      "opened": 9,
+      "charges": 5,
+      "refused": 24,
+      "closed": 4,
+      "refunded": 4,
+      "open": 1,
+      "revenue": "90000",
+      "upstream": "5000",
+      "margin": "36000",
+      "refunds": "40000",
+      "held": "9000",
+      "totalHeld": "9000",
+      "balance": "9000",
       "donations": "0",
       "unexplainedOutflows": [],
       "directDeposits": []
@@ -68,15 +68,15 @@
     "research": {
       "address": "0x8420fB13dbf0b35067ceF9a95861300cD0B08957",
       "explorer": "https://explorer-test.qday.info/address/0x8420fB13dbf0b35067ceF9a95861300cD0B08957",
-      "opened": 0,
-      "charges": 0,
+      "opened": 1,
+      "charges": 1,
       "refused": 0,
-      "closed": 0,
+      "closed": 1,
       "refunded": 0,
       "open": 0,
-      "revenue": "0",
-      "upstream": "0",
-      "margin": "0",
+      "revenue": "4000",
+      "upstream": "918",
+      "margin": "3082",
       "refunds": "0",
       "held": "0",
       "totalHeld": "0",
@@ -96,8 +96,786 @@
       "receivedFromOthers": "0"
     }
   ],
-  "refusals": [],
+  "refusals": [
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "3000",
+      "reason": "SellerNotInSet",
+      "tx": "0xc631cf5780eec62dc1e6225d719257453c90bb1cc39d2d390936ca85ae425405",
+      "block": 5367586
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "6000",
+      "reason": "OverListPrice",
+      "tx": "0xaad51e7cecdc68e6881ca8883d4b3d5a9c44f6ddcfff0c1f17441bb5c362744a",
+      "block": 5367589
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NonceUsed",
+      "tx": "0x372a60a96551b1024243c9ea254f712276077371eace660903da1e323e55b6f1",
+      "block": 5367601
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "3500",
+      "reason": "OverBudget",
+      "tx": "0x36d95e2dbf3c4800dd7824775a50d44b53e133daf5d1bab458e0e7ab40dc6fc1",
+      "block": 5367603
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NotOpen",
+      "tx": "0x599be586c1492dafec39fa625fe772d5e304746c0d8028bae7d106030699c536",
+      "block": 5367612
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x5d954753b761dd4bf928c1f6d531ce9b41c0c909d84b8eced298623e28eb0788",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "Expired",
+      "tx": "0xf2c4abd484e10ce76a4afaca6c0c81c9de5b99a446c30608ae1a944dcf0c2c48",
+      "block": 5367641
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "3000",
+      "reason": "SellerNotInSet",
+      "tx": "0x96e9fb6eaf0e7dbb264c487c71f321344f2abdd2f2781c7f995ec1959616f471",
+      "block": 5368799
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "6000",
+      "reason": "OverListPrice",
+      "tx": "0x036e0c84147efb975ef5bd3881269676504af370be70e4b3709e370ca7fffb12",
+      "block": 5368804
+    },
+    {
+      "vault": "demo",
+      "requestId": "0xcbba3496778c90c728c41e790724f99292c791babd00f4bd0cf26976ec82d856",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "3000",
+      "reason": "SellerNotInSet",
+      "tx": "0xebf916a3de7f6e0df702b99de6ff14f6724a6587e676d57c8be45a4bb0399306",
+      "block": 5368808
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NonceUsed",
+      "tx": "0xcf400d918aacf4ba0d3b00307eed0e5bef6230415a4a3c03cd840c7d61e7a777",
+      "block": 5368811
+    },
+    {
+      "vault": "demo",
+      "requestId": "0xcbba3496778c90c728c41e790724f99292c791babd00f4bd0cf26976ec82d856",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "6000",
+      "reason": "OverListPrice",
+      "tx": "0xf34ed996fea45201f2d768673fbe0914cbea1e1b0e28a5e82bd2f6dfc6c24940",
+      "block": 5368813
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "3500",
+      "reason": "OverBudget",
+      "tx": "0x0b947d55670e5053cda52eea7a2c31d68e2b90e67f7f0c604e0796972cfb62e6",
+      "block": 5368816
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NotOpen",
+      "tx": "0x21ddef3bc9be1488c3a38047ca558023d376d680fe3b80fcd71a6ceecfebb7f8",
+      "block": 5368823
+    },
+    {
+      "vault": "demo",
+      "requestId": "0xfabb396bad8fe4028716acf3897d0c67bc4cc6aeaf63173d4717fd0efa455523",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "Expired",
+      "tx": "0x0789005e432c05707cdb12c27ea1e7c41eb6a75334e38e9b1b52a78bad3827af",
+      "block": 5368846
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "3000",
+      "reason": "SellerNotInSet",
+      "tx": "0x15a7dd94a8a7b3301e916dd2c3079da03dff3abd892c588456131d3085034dc2",
+      "block": 5368860
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "6000",
+      "reason": "OverListPrice",
+      "tx": "0xe0b594587b26b270fa721a8463fbf8430f8f902686256d5fb5f135e79fa80eba",
+      "block": 5368865
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NonceUsed",
+      "tx": "0xb9bc179e579f62ab65fc5b70794918c34dcd3f48e3344d107f565f1e3cfb2ab1",
+      "block": 5368876
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "3500",
+      "reason": "OverBudget",
+      "tx": "0xa52313db04544ecc8ad628b9b8536b467999730787a3589ba00ce0bce2f2bf20",
+      "block": 5368878
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NotOpen",
+      "tx": "0x6ee5e3de2c98cba5ba55be94e2c761fdbdabe4c20aad9f66ba9a7820f955ce9f",
+      "block": 5368886
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x3b477b021584f17f8b3de2733de398f387aa5fb49147fd3ad2cc1efb5dafe207",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "Expired",
+      "tx": "0xb06b048b17fd185e712a199a36261af31d6959d3a2d17e3b822b64d80e5d7418",
+      "block": 5368913
+    },
+    {
+      "vault": "main",
+      "requestId": "0xf90282eef2f93e52e454faf168ea567578d40a47f70f3c19ca7de4306a1dbad6",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "10000",
+      "reason": "SellerNotInSet",
+      "tx": "0xb8ff2bf5373a83e454cbd8a72a263e40b8b64bf71f01a6f01077020e6d9c9b0a",
+      "block": 5368931
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x385dba2ab84ec7f14fa6dbdd47720ed2777a63fa166fb8e91db41742a2a4dab7",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "3000",
+      "reason": "SellerNotInSet",
+      "tx": "0x5f54bfdfa7884a559f562a496e83c96be865cd60e7b60bc2e43ead973e7ff194",
+      "block": 5369156
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x385dba2ab84ec7f14fa6dbdd47720ed2777a63fa166fb8e91db41742a2a4dab7",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "6000",
+      "reason": "OverListPrice",
+      "tx": "0xf0f905cbd897a2d9229e7829871ad33b5fb2c9d58ad9fb63310b5ba7377a132f",
+      "block": 5369162
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x385dba2ab84ec7f14fa6dbdd47720ed2777a63fa166fb8e91db41742a2a4dab7",
+      "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+      "amount": "1000",
+      "reason": "NonceUsed",
+      "tx": "0x3dbe72b97b437d5bce1eb30f48bede0d0acfc655d8275bffdc2f08d1cfdb6a2d",
+      "block": 5369173
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x385dba2ab84ec7f14fa6dbdd47720ed2777a63fa166fb8e91db41742a2a4dab7",
+      "seller": "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+      "amount": "3500",
+      "reason": "OverBudget",
+      "tx": "0x615840042bd11ad30f3193ae4a9003e04aad67c9d8c9e75f99834cc352e088ab",
+      "block": 5369179
+    },
+    {
+      "vault": "main",
+      "requestId": "0x7d770bbeb29ac9d61e2e6403ab9993f7fc74a007896ed79f8a2395469c170ea1",
+      "seller": "0x6765BFB8CC23A93c69349FDE97747da71D247c32",
+      "amount": "10000",
+      "reason": "SellerNotInSet",
+      "tx": "0xce7413c190a7201fb80cb4a3e72a41c3e4da184fa4530b677f583566f3599042",
+      "block": 5369557
+    }
+  ],
   "skims": [],
-  "requests": [],
-  "generatedAt": "2026-12-10T22:37:20.400Z"
+  "requests": [
+    {
+      "vault": "main",
+      "requestId": "0xe7e3a6c6eb3f8fbd184a601d4462c88b0840ae85291de9b8c3593c8c40c6b976",
+      "customer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "sellers": [
+        "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+        "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "20000",
+      "maxUpstream": "12000",
+      "expiry": 1796943679,
+      "openTx": "0x648ec9e2768a52868a7201ca20d35bb3ec17c20327cfc3f170e484f87eadfeb7",
+      "openBlock": 5367511,
+      "charges": [
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1384",
+          "tx": "0x4bd455bf48889a54105dd4fc67e91573f0d9276d6ea1c708618161e493b92bcd",
+          "block": 5367519
+        },
+        {
+          "seller": "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+          "amount": "4000",
+          "tx": "0x5b161b2f57c170c6a2af42c9f43d3ccabdbc2c7393725afcd459195d9bc0aee6",
+          "block": 5367526
+        },
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1977",
+          "tx": "0xae518a93556f3e000cea96a347a2f99dc09cc5dd6a7c3f6c990b654bae942a0b",
+          "block": 5367558
+        }
+      ],
+      "refused": 0,
+      "upstream": "7361",
+      "margin": "12639",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0xc25637e74283067854ef51ce46ab2e4b40b7d0f3724a1b98d65796656ce7c439",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "7361"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "research",
+      "requestId": "0xec326a6809d264c3ba528e51bfcb862212b73e778f3f775ecc298a35b9d20652",
+      "customer": "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+      "sellers": [
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "4000",
+      "maxUpstream": "3000",
+      "expiry": 1796943398,
+      "openTx": "0x9b545adf9fa00cf00a45a083624cfbe2fcc6fe252a15749fc8d70cfaf8ca8db9",
+      "openBlock": 5367534,
+      "charges": [
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "918",
+          "tx": "0xd0d829454ba0bf942a0144f842bff66d39733afd70179c135512de13a60bae06",
+          "block": 5367543
+        }
+      ],
+      "refused": 0,
+      "upstream": "918",
+      "margin": "3082",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0x2a19729872533077963c004f5ec82e9c397eed7f9a073ec3e662ebe51473984d",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "918"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x51e60c3fdd3404f4651a76ff97fa22ea49df212614f27bb8e963a18572d370ed",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796943755,
+      "openTx": "0x521e5cf99f26cfb606c3637af1df2baf296b51c8ff07b1f46f0ee272fc43d1ed",
+      "openBlock": 5367580,
+      "charges": [
+        {
+          "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "amount": "1000",
+          "tx": "0x2be4cbc63b8089f9930cea2d00b11950d7daa45d42aa028d351e04b3844445ad",
+          "block": 5367595
+        }
+      ],
+      "refused": 5,
+      "upstream": "1000",
+      "margin": "9000",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0xc03c4c421bbe70a971effb440bd75f85cfcf92d8b733bf18b9ff30fb22c9d2b4",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "1000"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x5d954753b761dd4bf928c1f6d531ce9b41c0c909d84b8eced298623e28eb0788",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796943211,
+      "openTx": "0xb5167279d79e8195cb787cec751930807684aff1be893458bf4607b7385f4b40",
+      "openBlock": 5367619,
+      "charges": [],
+      "refused": 1,
+      "upstream": "0",
+      "margin": "0",
+      "refund": "10000",
+      "status": "Refunded",
+      "settleTx": "0x1a7d629f40b76a58612e4c72afc0958be0428c14d26c64704f1d2ccd627c2d00",
+      "problems": [],
+      "onchain": {
+        "status": "Refunded",
+        "spent": "0"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x8bc7a7e5e5a8c327ff456bf914fc34c3899d9e515e2281f93f66cef86e226f7d",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796945330,
+      "openTx": "0x67420c62bda4ae234b5f2cca5745d2f0cfffb43ea02a5e9247769a2f0122fa2c",
+      "openBlock": 5368794,
+      "charges": [
+        {
+          "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "amount": "1000",
+          "tx": "0xa40dbf0b9a85766737745d11a5c0dea40b95feda0f91a3bd026dac25a2a1d588",
+          "block": 5368806
+        }
+      ],
+      "refused": 5,
+      "upstream": "1000",
+      "margin": "9000",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0xe4efe5b5291274c70907f4a5d0a9cc7ef947ab91ee05af6df4fc203741a3a20f",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "1000"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0xcbba3496778c90c728c41e790724f99292c791babd00f4bd0cf26976ec82d856",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796945341,
+      "openTx": "0xb226fcdb13c2ea2f7a822fc4d6ff85eb0a1e87939155b678d75392758a39093f",
+      "openBlock": 5368803,
+      "charges": [
+        {
+          "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "amount": "1000",
+          "tx": "0xa8fe95724622da7acb63236f28d32240dd0b1ce8c8cf4b6de1f5bbba86361bab",
+          "block": 5368819
+        }
+      ],
+      "refused": 2,
+      "upstream": "1000",
+      "margin": "0",
+      "refund": "0",
+      "status": "Open",
+      "settleTx": null,
+      "problems": [],
+      "onchain": {
+        "status": "Open",
+        "spent": "1000"
+      },
+      "held": "9000",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0xfabb396bad8fe4028716acf3897d0c67bc4cc6aeaf63173d4717fd0efa455523",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796944784,
+      "openTx": "0x519aab9351d2fefc684fcf7a38969fcaf70208deea92fc4b987277889d93c584",
+      "openBlock": 5368826,
+      "charges": [],
+      "refused": 1,
+      "upstream": "0",
+      "margin": "0",
+      "refund": "10000",
+      "status": "Refunded",
+      "settleTx": "0x0f42beb623b93f2d1e21abe133960552bd06fa8187a2445b3aee0c56ddc19532",
+      "problems": [],
+      "onchain": {
+        "status": "Refunded",
+        "spent": "0"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x1b1d2092f27f470273c2d96d9fb6ab591233477046f389d1c542b35356a5b6f2",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796945399,
+      "openTx": "0x1585f31a8de630216ac021568d58dd577e60b8bb15bb61b99b705a4278e8f863",
+      "openBlock": 5368854,
+      "charges": [
+        {
+          "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "amount": "1000",
+          "tx": "0x5450f04448fbe0ab643bc5f0e6be7a0f697a7189127b39b6910223f33ed6f232",
+          "block": 5368871
+        }
+      ],
+      "refused": 5,
+      "upstream": "1000",
+      "margin": "9000",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0xcf3539e6d7d55e0b3e2f269fca5814b23d56d7a381486f3a7a94f86c869530bc",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "1000"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x3b477b021584f17f8b3de2733de398f387aa5fb49147fd3ad2cc1efb5dafe207",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796944857,
+      "openTx": "0xb87d7ad412292a59b58d9d8b922b905ad234f4d689521e27e4dbc6403241ea69",
+      "openBlock": 5368892,
+      "charges": [],
+      "refused": 1,
+      "upstream": "0",
+      "margin": "0",
+      "refund": "10000",
+      "status": "Refunded",
+      "settleTx": "0x46486cbdcfec4d20ffd3385c65b0592f9e511fa221441cfab61cb9e13cab61f6",
+      "problems": [],
+      "onchain": {
+        "status": "Refunded",
+        "spent": "0"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "main",
+      "requestId": "0xf90282eef2f93e52e454faf168ea567578d40a47f70f3c19ca7de4306a1dbad6",
+      "customer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "sellers": [
+        "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+        "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "20000",
+      "maxUpstream": "12000",
+      "expiry": 1796945473,
+      "openTx": "0x1844dd414449dc35a0f6f8104c0e7039caeef5da5330441697dfbfcf8b0f83eb",
+      "openBlock": 5368921,
+      "charges": [
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1745",
+          "tx": "0x8c76f9be095dab53447a7bedacc780c4531e7fda8c91d3eee25d46b78fe6f163",
+          "block": 5368927
+        },
+        {
+          "seller": "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+          "amount": "1000",
+          "tx": "0x410b87de2e6f4609a2524a98782dec9e113fd1f0d6ed7a755727f319e1234896",
+          "block": 5368938
+        },
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1772",
+          "tx": "0x5a5fee15c6b5213c9e6cfa9b92993d15ce1a96fdb3689d51fbc6e0bdab0025c1",
+          "block": 5368944
+        }
+      ],
+      "refused": 1,
+      "upstream": "4517",
+      "margin": "15483",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0x7234986a517e7194bc9b979ba256fa8a8c8a71988eac3bcf0a88793af6b41d8a",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "4517"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x5db023df5467fc584d72d9c3dd50cbd26eedced065dec60d8c2a94f69c8be9cf",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796945178,
+      "openTx": "0x2382dbaaa1e76d93a586829d0913ce1773165a488c875ca316cea81c4b3541d4",
+      "openBlock": 5368926,
+      "charges": [],
+      "refused": 0,
+      "upstream": "0",
+      "margin": "0",
+      "refund": "10000",
+      "status": "Refunded",
+      "settleTx": "0xeb1c43afc23f7f060022a8fe07b7cc1e7a3846931d7739d55b41885e6a17447a",
+      "problems": [],
+      "onchain": {
+        "status": "Refunded",
+        "spent": "0"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "main",
+      "requestId": "0x68c3ec44f8a6df72bd4d036678d7452d8b62eb22b4d391da6a27f5253123c04d",
+      "customer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "sellers": [
+        "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+        "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "20000",
+      "maxUpstream": "12000",
+      "expiry": 1796945564,
+      "openTx": "0xff32b70fcbeee88355c996c543c6756a13f9d57ee426248f6248c3dc8d2543d5",
+      "openBlock": 5369010,
+      "charges": [
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1266",
+          "tx": "0x1f30193cc8498ebf00373a8449f325ed502ebe7a1a847632516666429cf91724",
+          "block": 5369017
+        },
+        {
+          "seller": "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+          "amount": "1000",
+          "tx": "0x466efa77f7c68e9dc0ab05984856f6528807f16b071e6d8e0c788fb89bdb94ad",
+          "block": 5369023
+        },
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1255",
+          "tx": "0xba5a26adf885a107d7c65c57d76837bb12a5ab28c811bb11ab7516d09c43f6db",
+          "block": 5369030
+        }
+      ],
+      "refused": 0,
+      "upstream": "3521",
+      "margin": "16479",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0x00590f1424f63bd23466f844910678ed6ec9bf459145806c0a16e1d81cc9a2d4",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "3521"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "demo",
+      "requestId": "0x385dba2ab84ec7f14fa6dbdd47720ed2777a63fa166fb8e91db41742a2a4dab7",
+      "customer": "0xE92aBE248675134a99EF75C835D2B6aBECb48A13",
+      "sellers": [
+        "0x6A3dF66B0fa51b953493b986824E885Fe0CD2DbA",
+        "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488"
+      ],
+      "price": "10000",
+      "maxUpstream": "4000",
+      "expiry": 1796945726,
+      "openTx": "0x33775ecd913846e81674051fd0ddefa58b5d0392dacd4c9c4fc7a40b9b68eddc",
+      "openBlock": 5369151,
+      "charges": [
+        {
+          "seller": "0x9b3c8C6aDD98E6433cA98441b760c07eAB7dc488",
+          "amount": "1000",
+          "tx": "0xb509ceddb1d0dae2b464e008d9f8ee7cf4e3db8eed3f9922916c524ac3184bdf",
+          "block": 5369168
+        }
+      ],
+      "refused": 4,
+      "upstream": "1000",
+      "margin": "9000",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0xba6d5a8cea541b5ce4398cf0454b2ff404b8085eeeec54b9043dcfa9ff597038",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "1000"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "main",
+      "requestId": "0x7d770bbeb29ac9d61e2e6403ab9993f7fc74a007896ed79f8a2395469c170ea1",
+      "customer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "sellers": [
+        "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+        "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "20000",
+      "maxUpstream": "12000",
+      "expiry": 1796946154,
+      "openTx": "0xc6308dd9471a7056eea1f2f7ea4d9d998e78816e02913b09348b3b71a09e92d3",
+      "openBlock": 5369544,
+      "charges": [
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1800",
+          "tx": "0x1ff6c1aadc8924a07706484672772023d5d400b2d3a7c25ba10bfa767bee856c",
+          "block": 5369551
+        },
+        {
+          "seller": "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+          "amount": "1000",
+          "tx": "0x017e3e40a16bff86afa8ff38e042daf832b3a9e222883d8ccf830bf4256341aa",
+          "block": 5369562
+        },
+        {
+          "seller": "0xE94cb84b556B689D4d559E648DB3641C910EDf4c",
+          "amount": "1728",
+          "tx": "0x121946562d566441eccb53fd126dc1c635a6205bdbf2cad1a6e11d15da7293ba",
+          "block": 5369569
+        }
+      ],
+      "refused": 1,
+      "upstream": "4528",
+      "margin": "15472",
+      "refund": "0",
+      "status": "Closed",
+      "settleTx": "0x7bf400a034db598169fb74a0be8fb0d5ff705f113f57866aa60f98cfd31fee7f",
+      "problems": [],
+      "onchain": {
+        "status": "Closed",
+        "spent": "4528"
+      },
+      "held": "0",
+      "balanced": true
+    },
+    {
+      "vault": "main",
+      "requestId": "0x44ed37b10941f435b6b523365d52a329b695dd05121d6830807d95381411fa72",
+      "customer": "0x2705b67052d99F87C5fF2dd36209bD98fE901Ea8",
+      "sellers": [
+        "0x022215C66eCCDA9a3182eE9A86DB71A77198877F",
+        "0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2",
+        "0xE94cb84b556B689D4d559E648DB3641C910EDf4c"
+      ],
+      "price": "20000",
+      "maxUpstream": "12000",
+      "expiry": 1796946293,
+      "openTx": "0x8f2dbbfe14b3c574de49bac4b3f6d6c59a976de529f314e7a463c74c529a77e3",
+      "openBlock": 5369674,
+      "charges": [],
+      "refused": 0,
+      "upstream": "0",
+      "margin": "0",
+      "refund": "0",
+      "status": "Open",
+      "settleTx": null,
+      "problems": [],
+      "onchain": {
+        "status": "Open",
+        "spent": "0"
+      },
+      "held": "20000",
+      "balanced": true
+    }
+  ],
+  "generatedAt": "2026-12-10T23:35:26.727Z"
 }
