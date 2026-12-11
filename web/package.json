@@ -11,7 +11,8 @@
     "fork:stop": "node scripts/dev-fork.mjs --stop",
     "e2e": "bash scripts/e2e.sh",
     "typecheck": "tsc --noEmit",
-    "abi": "node scripts/gen-abi.mjs"
+    "abi": "node scripts/gen-abi.mjs",
+    "test:unit": "node --conditions=react-server --import ./scripts/ts-resolve.mjs --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

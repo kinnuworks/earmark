@@ -2,13 +2,14 @@ import "server-only";
 import type { ErrorCode } from "../types";
 
 export class AppError extends Error {
-  constructor(
-    public code: ErrorCode,
-    message: string,
-    public status = 500,
-    public detail?: Record<string, string>,
-  ) {
+  code: ErrorCode;
+  status: number;
+  detail?: Record<string, string>;
+  constructor(code: ErrorCode, message: string, status = 500, detail?: Record<string, string>) {
     super(message);
+    this.code = code;
+    this.status = status;
+    this.detail = detail;
   }
 }
 
