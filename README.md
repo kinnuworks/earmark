@@ -138,6 +138,22 @@ To put your own AI app behind Earmark, you need one contract and four calls. All
 
 The owner can `setAgent` to rotate or revoke the agent key in one transaction, `pause` the vault, and `setSellerActive` to drop a seller. Sellers check that a request is open before they serve it ([web/src/lib/server/sellers.ts](web/src/lib/server/sellers.ts)). To buy from an Earmark app as an agent instead, use HTTP 402: [web/scripts/agent-client.mjs](web/scripts/agent-client.mjs) does it in one file.
 
+## Live addresses on Aevum testnet (chain 44005)
+
+All from [deployments/aevum-testnet.json](deployments/aevum-testnet.json), written by the deploy script; the vaults' source is verified on the explorer.
+
+| What | Address |
+|---|---|
+| tUSD8 (Aevum's test stablecoin, EIP-3009) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
+| RequestVault, main app | [`0xBBDd9CAEE317e09a5247e89120C22cF22933517d`](https://explorer-test.qday.info/address/0xBBDd9CAEE317e09a5247e89120C22cF22933517d) |
+| RequestVault, break-test demo | [`0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3`](https://explorer-test.qday.info/address/0xcD4717fDaADdfD76398D1c3bBfBABAF2330B8FD3) |
+| RequestVault, research desk | [`0x8420fB13dbf0b35067ceF9a95861300cD0B08957`](https://explorer-test.qday.info/address/0x8420fB13dbf0b35067ceF9a95861300cD0B08957) |
+| Main vault's agent key (holds nothing) | [`0x42572D82132485eE4629b8CeB2053bfDE4a210Fe`](https://explorer-test.qday.info/address/0x42572D82132485eE4629b8CeB2053bfDE4a210Fe) |
+| Main vault's treasury | [`0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1`](https://explorer-test.qday.info/address/0x0f33cE27EF12f1595dDffc439008A4C273Bf3aA1) |
+| Model seller | [`0xE94cb84b556B689D4d559E648DB3641C910EDf4c`](https://explorer-test.qday.info/address/0xE94cb84b556B689D4d559E648DB3641C910EDf4c) |
+| Data seller | [`0x022215C66eCCDA9a3182eE9A86DB71A77198877F`](https://explorer-test.qday.info/address/0x022215C66eCCDA9a3182eE9A86DB71A77198877F) |
+| Research desk as a seller | [`0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2`](https://explorer-test.qday.info/address/0xc46FC89D2CE1e32E358343d43B961C4D1ECD3ca2) |
+
 ## Architecture
 
 ```mermaid
@@ -203,6 +219,20 @@ cd contracts && forge test --fork-url http://127.0.0.1:8611   # or plain `forge 
 ```
 
 The app's agent needs a model API key in `web/.env.development.local`; [web/.env.example](web/.env.example) lists every variable. [contracts/README-contracts.md](contracts/README-contracts.md) documents the contract, its roles, events and refusal codes.
+
+### Environment variables
+
+[web/.env.example](web/.env.example) has every name; `npm run fork` fills them with throwaway fork keys. Keys stay on the server; the browser gets none.
+
+| Group | Variables | What they are |
+|---|---|---|
+| Chain | `RPC_URL`, `CHAIN_ID`, `EXPLORER_URL`, `NETWORK_LABEL` | Aevum RPC and explorer |
+| Contracts | `TOKEN_ADDRESS`, `VAULT_ADDRESS`, `VAULT_DEPLOY_BLOCK`, `DEMO_VAULT`, `RESEARCH_VAULT`, `OWNER_ADDRESS`, `TREASURY_ADDRESS`, `RESEARCH_TREASURY_ADDRESS` | tUSD8 and the three vaults |
+| Signing keys | `RELAYER_KEY` (pays gas only), `AGENT_KEY` (signs charges, holds nothing), `MODEL_SELLER_KEY`, `DATA_SELLER_KEY`, `RESEARCH_AGENT_KEY`, `RESEARCH_SELLER_KEY`, `DEMO_CUSTOMER_KEY` | Each role's own key |
+| Break test | `DEMO_AGENT_KEY` (published on /attack on purpose), `DEMO_VAULT_OWNER_KEY`, `DEMO_VAULT_CUSTOMER_KEY`, `DEMO_VAULT_MODEL_SELLER_KEY`, `DEMO_VAULT_DATA_SELLER_KEY` | The separate demo vault |
+| Secrets | `SELLER_AUTH_SECRET`, `QUOTE_SECRET` | HMAC secrets, 32+ random characters |
+| Model | `ANTHROPIC_API_KEY_BACKUP`, `DAILY_MODEL_CAP_USD` | The server's model API key (`npm run fork` copies it from `ANTHROPIC_API_KEY` in your shell) and a daily spend cap per instance |
+| Limits | `ASK_LIMIT_PER_1000_BLOCKS`, `ATTACK_LIMIT_PER_1000_BLOCKS`, `X402_LIMIT_PER_1000_BLOCKS` | Requests allowed per 1,000 blocks, counted from chain (defaults 40, 20, 60) |
 
 ## Deploy
 
