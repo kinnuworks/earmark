@@ -1428,3 +1428,40 @@ test("ledger: a start block past the chain head is a plain 400, not a raw RPC er
   expect(body.error).toMatch(/latest block/);
   expect(body.error).not.toMatch(/RPC|Request body|Details:|Version: viem/i);
 });
+
+test("front-run: if a bystander submits the payer's payAndOpen first, the app still serves and closes that request", async ({ request }) => {
+  test.setTimeout(240_000);
+  const client = clientAccount();
+  const question = "In one sentence, what does it mean to earmark money?";
+  const req = await x402Quote(request, question, client.address);
+  const header = await xPayment(req, client);
+  const { signature } = unb64(header).payload;
+  const x = req.extra;
+  const params = {
+    customer: client.address,
+    promptHash: x.promptHash as Hex,
+    sellers: x.sellerSet.map((a: string) => getAddress(a)),
+    price: BigInt(req.maxAmountRequired),
+    maxUpstream: BigInt(x.maxUpstream),
+    expiry: BigInt(x.expiry),
+    salt: x.salt as Hex,
+  };
+  // someone with no app key copies the signed payment and gets it mined first
+  const bystander = await thirdParty();
+  const frontrun = await bystander.writeContract({
+    address: getAddress(req.payTo),
+    abi: vaultAbi,
+    functionName: "payAndOpen",
+    args: [params, { validAfter: 0n, validBefore: BigInt(x.expiry), signature }],
+  });
+  expect((await chain.waitForTransactionReceipt({ hash: frontrun })).status).toBe("success");
+
+  const r = await request.post("/api/x402/ask", { data: { question, payer: client.address }, headers: { "X-PAYMENT": header }, timeout: 170_000 });
+  const body = await r.json();
+  expect(r.status(), JSON.stringify(body)).toBe(200);
+  expect(body.requestId).toBe(requestIdOf(req, client.address));
+  expect(body.transactions.payAndOpen).toBe(frontrun);
+  expect(body.final).toBe("answered");
+  expect(body.transactions.settle.kind).toBe("closed");
+  expect(body.pnl.balanced).toBe(true);
+});
