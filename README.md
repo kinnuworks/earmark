@@ -59,6 +59,19 @@ How it would make money: a small fee per closed request. That's our plan, not so
 
   Last run (11 Dec 2026, to block 5,369,685): PASS, 15 requests, 0 problems; output in [evidence/onchain/verify.md](evidence/onchain/verify.md).
 
+## Safety controls, and where to check each
+
+| What a judge asks for | How Earmark does it | Check it |
+|---|---|---|
+| Least privilege, scoped session key | The agent key can only sign charges inside one paid request, to that request's sellers. It holds 0 tUSD8 and 0 gas. | [RequestVault.sol](contracts/src/RequestVault.sol) `_policy`; the break test's direct-transfer attempt |
+| Spend caps | Per request: `maxUpstream`, fixed by the customer's signature. Per call: each seller's on-chain list price. Raising a price waits `priceDelayBlocks` (1,800 on the live vaults). | `OverBudget` and `OverListPrice` refusals on /attack |
+| Session expiry | Each request has an `expiry`; after it, charges are refused and anyone can end the request, sending the rest back to the customer. | `Expired` refusal; core workflow 8 |
+| Prompt injection | The model can ask to pay anyone; the vault pays only listed sellers in the request's set. | /attack injection run (`SellerNotInSet`); AgentDojo results above |
+| Instant revocation | The owner rotates or revokes the agent key with one `setAgent` transaction, can drop a seller with `setSellerActive`, and can `pause` the vault. | The steal-key run revokes the published key, shows its charge reverting with `BadAgentSig`, then restores it |
+| Review and approval | The customer approves exactly one request: price, seller set, upstream cap and expiry are hashed into the requestId, which is the nonce of the one tUSD8 authorization they sign. The wallet-pay flow checks the quote against the question, requestId, token and vault before asking for a signature. | [WalletPay.tsx](web/src/components/WalletPay.tsx) |
+| On-chain audit trail | Every payment, charge, refusal, close and refund is a vault event; the P&L, CSV and FOCUS exports are built from events only. | Any /request/&lt;id&gt; page; `node evidence/verify.mjs` |
+| User data privacy | The chain stores a hash of the question, never its text. | `promptHash` in `RequestOpened` |
+
 ## Evidence
 
 Evidence, stated plainly: no real users yet; it was built for this hackathon. Instead: a back-test on AgentDojo's banking injections against a conventional funded wallet with a daily cap, run as test transactions on Aevum testnet from wallets we control, and our own break test of the main claim that a leaked agent key can't move money outside a request. Each one reruns from the repo with one command.
@@ -100,6 +113,19 @@ Limits, in numbers: zero real users. The 0 of 84 result has a 95% interval of 0.
 - In the research desk chain, if the main request expires while the desk finishes its own request, the desk keeps its margin.
 - Explorer verification depends on the explorer's Blockscout API; when it fails, the deploy script prints the retry command, and the source commit above is the reference.
 - Earmark doesn't use ERC-8004 identities (that registry isn't open for this challenge) or post-quantum signatures.
+
+## Business model and roadmap
+
+These are plans, not results; nothing here has been tried with paying customers.
+
+- Who pays: AI apps that sell answers per request and resell model, data and tool calls. Today they carry the risk of a funded key; Earmark moves that risk to a budget the customer already paid for.
+- Fee: a small fee per closed request, taken at close from the margin.
+- Distribution: Earmark apps already accept HTTP 402, so any agent with a tUSD8 wallet can buy from one with no account or API key ([agent-client.mjs](web/scripts/agent-client.mjs)). Each app that joins is also a seller other apps can buy from, as the research desk shows.
+- Next, in order:
+  1. Rerun the 84 AgentDojo pairs with a model that does follow injections.
+  2. A small seller package, so an existing API can co-sign receipts and become a listed seller in a few lines.
+  3. When QDay's Signet ships, open Earmark requests from a Signet-approved session; when the ERC-8004 registry opens, list sellers by identity instead of raw address.
+  4. Before mainnet: an external audit of RequestVault, then deploy per app with its own treasury.
 
 ## Build on it
 
