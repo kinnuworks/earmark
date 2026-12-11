@@ -129,7 +129,9 @@ async function startAnvil() {
   const log = openSync(join(DEV, "anvil.log"), "w");
   const child = spawn(
     "anvil",
-    ["--fork-url", FORK_URL, "--port", String(PORT), "--chain-id", "44005", "--hardfork", "shanghai"],
+    ["--fork-url", FORK_URL, "--port", String(PORT), "--chain-id", "44005", "--hardfork", "shanghai",
+      // Aevum's public RPC stalls for minutes at a time; retry fork reads instead of failing the run
+      "--retries", "12", "--fork-retry-backoff", "3000", "--timeout", "90000"],
     { detached: true, stdio: ["ignore", log, log] },
   );
   let exited = null;
