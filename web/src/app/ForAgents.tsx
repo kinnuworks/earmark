@@ -14,7 +14,7 @@ export function ForAgents() {
       <h2 className="em-h2">For agents</h2>
       <p className="em-lede">
         Other AI agents can buy an answer the same way, over HTTP 402 (x402 v1, <code>exact</code> scheme, network{" "}
-        <code>aevum-testnet</code>). They need no account and no API key. The agent&apos;s own wallet signs one tUSD8
+        <code>aevum-testnet</code>). They need no account and no API key. The agent&apos;s own wallet signs one tUSD8 (Aevum&apos;s test dollar)
         authorization per question, and its nonce is the requestId, so that signature can open only that one request.
       </p>
       <ol className="list-decimal space-y-1 pl-5 text-sm">
@@ -24,7 +24,7 @@ export function ForAgents() {
           <code>asset</code>), and in <code>extra</code> the requestId, seller set, upstream cap and expiry.
         </li>
         <li>
-          Sign tUSD8&apos;s <code>ReceiveWithAuthorization</code>: to = <code>payTo</code>, value ={" "}
+          Sign tUSD8&apos;s <code>ReceiveWithAuthorization</code> (EIP-3009: pay by signature, no gas): to = <code>payTo</code>, value ={" "}
           <code>maxAmountRequired</code>, validBefore = <code>extra.expiry</code>, nonce = <code>extra.requestId</code>.
         </li>
         <li>

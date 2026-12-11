@@ -252,7 +252,7 @@ export function AskApp({ config }: { config: AskConfig }) {
               </tbody>
             </table>
             <p className="mt-2 text-xs text-zinc-500">
-              The customer&apos;s signature covers every line above: it is a tUSD8 payment authorization whose nonce is the
+              The customer&apos;s signature covers every line above: it is a tUSD8 payment authorization (EIP-3009: pay by signature, no gas) whose nonce is the
               request id, and the id is a hash of the sellers, price, budget and expiry.
             </p>
             <div className="mt-1">
@@ -304,7 +304,7 @@ export function AskApp({ config }: { config: AskConfig }) {
           <div className="text-sm">{view.error.message}</div>
           {s === "relayer-out-of-gas" && (
             <div className="mt-1 text-xs">
-              The relayer pays gas for every transaction. Until it is topped up, no request can be paid or charged. Nothing
+              The relayer is our server that pays the gas for every transaction. Until it is topped up, no request can be paid or charged. Nothing
               was taken from the customer.
             </div>
           )}
@@ -384,7 +384,7 @@ function RecentWindow({ recent, status }: { recent: Recent | null; status: "load
       <div className="em-window__bar">
         <span className="em-window__dots" aria-hidden="true"><i /><i /><i /></span>
         <b>Last paid question</b>
-        <span style={{ marginLeft: "auto" }}>read from Aevum</span>
+        <span style={{ marginLeft: "auto" }}>read from Aevum, in tUSD8 (Aevum&apos;s test dollar)</span>
       </div>
       {r && recent ? (
         <RecentBody r={r} network={recent.network} />

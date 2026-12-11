@@ -359,7 +359,7 @@ export function WalletPay({ question, price }: { question: string; price: string
         <Box>
           <div className="space-y-3">
             <p className="text-sm" data-testid="wallet-gas-note">
-              Your wallet signs one tUSD8 payment for this question, <Money units={priceNow} />. It needs tUSD8 and no gas: our relayer
+              Your wallet signs one tUSD8 payment for this question, <Money units={priceNow} />. It needs tUSD8 and no gas: our relayer (our server)
               submits the transaction and pays the gas. Agents pay the same way, over HTTP 402. No tUSD8 yet? QDay&apos;s{" "}
               <a href="https://faucet.qday.info" className="underline" target="_blank" rel="noreferrer">testnet faucet</a> gives 1 tUSD8 a claim, enough for 50 questions.
             </p>

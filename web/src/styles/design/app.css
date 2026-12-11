@@ -232,3 +232,9 @@ pre.mono { border-radius: var(--r-card); border: 0; }
 }
 [data-testid="attempt-outcome"][data-outcome="reverted"][data-verdict="blocked"] b { color: var(--ok); }
 .em-proof__row dd small { font-size: 0.5em; font-family: var(--font-ui); font-weight: 700; }
+
+/* Break test intro: lead, the list of attempts, small print */
+.em-ways { list-style: disc; margin: 4px 0 8px; padding-left: 1.2em; display: grid; gap: 2px; color: var(--ink); font-size: var(--fs-body); }
+.em-ways li::marker { color: #1d6b16; }
+.em-small { font-size: 14px; color: var(--ink-3); line-height: 1.5; max-width: 70ch; margin: 0 0 8px; }
+[data-testid="wallet-pay"] { margin-top: 24px; }

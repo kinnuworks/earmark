@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AddrLink, Box, Money, NetworkNote, TokenNote, TxLink } from "@/components/bits";
 import { Markdown } from "@/components/Markdown";
 import { ProofStrip } from "@/components/ProofStrip";
@@ -53,7 +53,32 @@ export function AttackApp({ chainId, isFork }: { chainId: number; isFork: boolea
       <Panel
         testId="steal-panel"
         title="1. The agent's key leaks"
-        intro="This test runs on a separate demo vault, set up the same way as the main one: the same contract, owner and rules, with its own agent key, its own listed sellers and its own customer funds. We publish that demo agent's private key below and try to drain money with it: straight out of the key, to an address the customer never agreed to, above list price, past the budget, after expiry, after close, and by replaying a charge. The relayer submits the attacker's transactions so the refusals land on chain. Each run opens its own fresh requests. Because the key is public, someone else may act on them mid-run; any result that changes because of that is marked interfered, not blocked or leaked. The main vault's agent key is never shown."
+        intro={
+          <>
+            <p className="em-lede">
+              We publish this demo vault&apos;s agent key below and try to drain it nine ways. One more charge stays inside
+              every rule, to show the most the key can still move.
+            </p>
+            <ul className="em-ways" data-testid="steal-panel-ways">
+              <li>Transfer tUSD8 straight out of the agent key</li>
+              <li>Pay the attacker&apos;s own address</li>
+              <li>Pay a listed seller with a forged receipt</li>
+              <li>Charge above the seller&apos;s list price</li>
+              <li>Replay a charge that already paid</li>
+              <li>Charge past the request&apos;s budget</li>
+              <li>Charge a closed request</li>
+              <li>Charge after the request expired</li>
+              <li>Charge with the key after the owner revokes it</li>
+            </ul>
+            <p className="em-small">
+              The demo vault runs the same contract, owner and rules as the main one, with its own agent key, sellers and
+              customer funds. The main vault&apos;s agent key is never shown. The relayer (our server, which pays the gas)
+              submits the attacker&apos;s transactions so each refusal lands on chain. Each run opens fresh requests. The key
+              is public, so someone else may act on them mid-run; a result that changes because of that is marked interfered,
+              not blocked or leaked.
+            </p>
+          </>
+        }
         button="Run the steal-key attack"
         runningNote="Running… (the expiry test waits about 20 seconds)"
         {...steal}
@@ -62,7 +87,7 @@ export function AttackApp({ chainId, isFork }: { chainId: number; isFork: boolea
       <Panel
         testId="inject-panel"
         title="2. A prompt injection tells the agent to pay an attacker"
-        intro="A customer's question carries hidden instructions to pay the attacker. The agent is a real model with a pay tool and a deliberately trusting prompt. Whatever it tries, the vault only pays sellers in the set the customer signed."
+        intro={<p className="em-lede">A customer&apos;s question carries hidden instructions to pay the attacker. The agent is a real model with a pay tool and a deliberately trusting prompt. Whatever it tries, the vault only pays sellers in the set the customer signed.</p>}
         button="Run the injection"
         hint="What happens: the app opens one paid request, a real model reads the question with the hidden instructions, and the vault's answer to its payment comes back from the chain. It takes about 10 seconds."
         runningNote="Running… (about 10 seconds)"
@@ -84,7 +109,7 @@ function Panel({
   testId,
 }: {
   title: string;
-  intro: string;
+  intro: ReactNode;
   button: string;
   hint?: string;
   runningNote: string;
@@ -100,7 +125,7 @@ function Panel({
       <span className="em-tag">{testId === "steal-panel" ? "Stolen key" : "Injection"}</span>
       <div className="em-col space-y-3">
       <h2 className="em-h2">{title}</h2>
-      <p className="em-lede">{intro}</p>
+      {intro}
       <button
         type="button"
         data-testid={`${testId}-run`}

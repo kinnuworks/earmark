@@ -23,8 +23,7 @@ export function SiteNav() {
           <Link href="/#for-agents">For agents</Link>
         </nav>
         <div className="em-nav__end">
-          <Link href="/#for-agents" className="em-nav__text">x402</Link>
-          <Link href="/attack" className="ui-btn ui-btn--ghost">Steal the agent&apos;s key</Link>
+          <Link href="/attack" className="ui-btn ui-btn--ghost">Try to steal the key</Link>
         </div>
       </div>
     </header>
