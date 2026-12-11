@@ -35,6 +35,8 @@ jobs:
         working-directory: web
       - run: npm run typecheck
         working-directory: web
+      - run: npm run test:unit
+        working-directory: web
       - run: npx eslint src
         working-directory: web
 

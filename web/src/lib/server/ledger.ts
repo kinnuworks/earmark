@@ -27,6 +27,7 @@ async function logs(address: Address, topics: Topics, from: bigint, to: bigint, 
 
 async function range(from: bigint) {
   const latest = await clients().pub.getBlockNumber();
+  if (from > latest) throw new AppError("bad-input", `Block ${from} is past the chain's latest block (${latest}). Open the ledger from its link, or drop ?b=.`, 400);
   return { from, to: from + MAX_RANGE < latest ? from + MAX_RANGE : latest };
 }
 
