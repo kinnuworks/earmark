@@ -113,7 +113,7 @@ Limits, in numbers: zero real users. The 0 of 84 result has a 95% interval of 0.
 - The model seller and the data seller are our own gateways, labelled as ours. The data seller resells Wikipedia summaries and Frankfurter exchange rates.
 - In the research desk chain, if the main request expires while the desk finishes its own request, the desk keeps its margin.
 - Explorer verification depends on the explorer's Blockscout API; when it fails, the deploy script prints the retry command, and the source commit above is the reference.
-- Earmark doesn't use ERC-8004 identities (that registry isn't open for this challenge) or post-quantum signatures. A quantum break of ECDSA would hand an attacker a private key. The break test already publishes the agent's private key, and that key still can't move money outside the rules. The owner's and customers' keys are ordinary ECDSA keys, though, and a broken owner key could rotate the agent or pause the vault.
+- Earmark doesn't use ERC-8004 identities (that registry isn't open for this challenge) or post-quantum signatures. A quantum break of ECDSA would hand an attacker a private key. The break test already publishes the agent's private key, and that key still can't move money outside the rules. The owner's and customers' keys are ordinary ECDSA keys, though. A broken owner key could swap the agent, the sellers and the treasury, and so take the app's margin; it still couldn't send a customer's upstream budget to a seller outside that request's set.
 
 ## Business model and roadmap
 
