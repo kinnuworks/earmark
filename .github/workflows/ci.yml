@@ -14,7 +14,8 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
       - name: forge test (forks the public Aevum RPC for tUSD8's real code)
         working-directory: contracts
-        run: forge test -vv
+        # Aevum's public RPC stalls now and then; retry fork reads, then rerun only what failed once.
+        run: forge test -vv --fork-retries 8 --fork-retry-backoff 3000 || forge test -vv --rerun --fork-retries 8 --fork-retry-backoff 3000
 
   web:
     name: Web (typecheck, lint)
@@ -27,6 +28,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+        working-directory: web
+      - run: npx next typegen
         working-directory: web
       - run: npm run typecheck
         working-directory: web
