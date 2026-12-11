@@ -1,5 +1,5 @@
 import "server-only";
-import type { Address, Hex } from "viem";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { AppError } from "./errors";
 
 function need(name: string): string {
@@ -11,7 +11,9 @@ function need(name: string): string {
 function addr(name: string): Address {
   const v = need(name);
   if (!/^0x[0-9a-fA-F]{40}$/.test(v)) throw new AppError("config", `${name} is not an address`);
-  return v as Address;
+  // one spelling everywhere: comparisons with addresses read from chain or signed quotes are exact
+  if (!isAddress(v, { strict: true })) throw new AppError("config", `${name} has a bad checksum (mixed case that doesn't match the address)`);
+  return getAddress(v);
 }
 
 function key(name: string): Hex {
