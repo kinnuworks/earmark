@@ -12,6 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.6
       - name: forge test (forks the public Aevum RPC for tUSD8's real code)
         working-directory: contracts
         # Aevum's public RPC stalls now and then; retry fork reads, then rerun only what failed once.
