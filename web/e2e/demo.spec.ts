@@ -1408,3 +1408,23 @@ test("rpc flakes: a send the node rejects is resent as the same signed tx, so no
   expect(count("Refused")).toBe(0);
   expect(count("Closed")).toBe(1);
 });
+
+test("ledger: a start block past the chain head is a plain 400, not a raw RPC error", async ({ request }) => {
+  const st = await appStatus(request);
+  const now = (await chain.getBlock()).timestamp;
+  const id = await openDirect(await thirdParty(), st.network.vault, st.network.token, envKey("DEMO_CUSTOMER_KEY"), {
+    promptHash: keccak256(toBytes(`ledger range ${Math.random()}`)),
+    sellers: ["0x0000000000000000000000000000000000000001"],
+    price: 1n,
+    maxUpstream: 0n,
+    expiry: now + 600n,
+    salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
+  });
+  expect((await request.get(`/api/request/${id}`)).status()).toBe(200);
+  const r = await request.get(`/api/request/${id}?b=999999999999999999999`);
+  expect(r.status()).toBe(400);
+  const body = await r.json();
+  expect(body.code).toBe("bad-input");
+  expect(body.error).toMatch(/latest block/);
+  expect(body.error).not.toMatch(/RPC|Request body|Details:|Version: viem/i);
+});
