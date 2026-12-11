@@ -17,7 +17,7 @@ jobs:
       - name: forge test (forks the public Aevum RPC for tUSD8's real code)
         working-directory: contracts
         # Aevum's public RPC stalls now and then; retry fork reads, then rerun only what failed once.
-        run: forge test -vv --fork-retries 8 --fork-retry-backoff 3000 || forge test -vv --rerun --fork-retries 8 --fork-retry-backoff 3000
+        run: forge test -vv --fork-url https://rpc-test.qday.info --fork-retries 8 --fork-retry-backoff 3000 || forge test -vv --rerun --fork-url https://rpc-test.qday.info --fork-retries 8 --fork-retry-backoff 3000
 
   web:
     name: Web (typecheck, lint)
