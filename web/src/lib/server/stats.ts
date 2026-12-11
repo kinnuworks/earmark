@@ -20,7 +20,7 @@ for (const x of vaultAbi) {
   if (x.type === "event" && (NAMES as readonly string[]).includes(x.name)) TOPICS[toEventSelector(x).toLowerCase()] = x.name as Name;
 }
 
-interface RawLog { address: string; topics: Hex[]; data: Hex; blockNumber: string; transactionHash: string; logIndex: string }
+export interface RawLog { address: string; topics: Hex[]; data: Hex; blockNumber: string; transactionHash: string; logIndex: string }
 
 export interface VaultStats {
   name: string;
@@ -46,7 +46,7 @@ export interface Stats {
 // RequestVault.Reason, in order
 const REASONS = ["NotOpen", "Expired", "Paused", "SellerNotInSet", "SellerInactive", "OverListPrice", "OverBudget", "NonceUsed"];
 
-async function explorerLogs(params: Record<string, string>): Promise<RawLog[]> {
+export async function explorerLogs(params: Record<string, string>): Promise<RawLog[]> {
   const out = new Map<string, RawLog>();
   let from = Number(params.fromBlock);
   for (let page = 0; page < 20; page++) {
