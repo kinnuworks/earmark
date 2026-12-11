@@ -6,7 +6,7 @@ It needs Aevum because tUSD8 supports EIP-3009, so the customer's one signature 
 
 ![Earmark: one paid question opens a budget, the agent buys from listed sellers, the request closes](docs/demo.gif)
 
-Live app: https://earmark-eosin.vercel.app · Demo video (2 min): https://youtu.be/RRJ4pXZIFaA
+Live app: https://earmark-eosin.vercel.app · Demo video (2 min): https://youtu.be/YgiVA5-ohqM
 
 Try it in 30 seconds:
 
