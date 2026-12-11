@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import {
   getAddress,
   keccak256,
+  parseAbiItem,
   toBytes,
   toHex,
   verifyTypedData,
@@ -41,6 +42,10 @@ import { signSellerCall } from "./sellerAuth";
 import { SELLER_TIMEOUT_MS, type SellerResponse } from "./sellers";
 import { rememberQuestion } from "./recent";
 import { parseWorkOrder, type WorkOrder } from "./workOrder";
+
+const requestOpenedEvent = parseAbiItem(
+  "event RequestOpened(bytes32 indexed requestId, address indexed customer, bytes32 promptHash, address[] sellers, bytes32 sellerSetHash, uint256 price, uint256 maxUpstream, uint256 expiry, bytes32 salt)",
+);
 import { signQuote, verifyQuote } from "./quoteToken";
 
 export const PRICE = 20_000n; // 0.02 tUSD8 per question
@@ -191,6 +196,8 @@ export class RequestSession {
       throw new AppError("bad-input", "The payment is from a different address than the one quoted", 402);
     }
     if (!this.payment && customer.address !== this.v.customer.address) throw new AppError("config", "Quote is for an outside payer but no payment was given");
+    // anyone may relay a signed payAndOpen; if someone already did, this request is paid and open: serve it
+    if (await this.adoptOpened(customer.address)) return;
     await assertTokenDomain();
     await assertRelayerGas();
     const bal = await tokenBalance(customer.address);
@@ -224,7 +231,15 @@ export class RequestSession {
       expiry: BigInt(q.expiry),
       salt: q.salt as Hex,
     };
-    const { hash, receipt } = await relay({ functionName: "payAndOpen", args: [params, { validAfter, validBefore, signature }] }, this.v.address);
+    let sent;
+    try {
+      sent = await relay({ functionName: "payAndOpen", args: [params, { validAfter, validBefore, signature }] }, this.v.address);
+    } catch (e) {
+      // a bystander's copy of the same payAndOpen may have landed first
+      if (await this.adoptOpened(customer.address)) return;
+      throw e;
+    }
+    const { hash, receipt } = sent;
     const opened = vaultEvents(receipt).find((e) => e.eventName === "RequestOpened");
     if (!opened || (opened.args as { requestId: Hex }).requestId !== this.id) {
       throw new AppError("chain", "payAndOpen mined without a matching RequestOpened event");
@@ -240,6 +255,36 @@ export class RequestSession {
       txHash: hash,
       block: this.openBlock,
     });
+  }
+
+  /** If this request is already open on chain for this customer with nothing spent, take it as our open. */
+  private async adoptOpened(customer: Address): Promise<boolean> {
+    const r = await getRequest(this.id, this.v.address);
+    if (r.status !== 1 || r.spent !== 0n || getAddress(r.customer) !== getAddress(customer)) return false;
+    const { pub } = clients();
+    const latest = await pub.getBlockNumber({ cacheTime: 0 });
+    const logs = await pub.getLogs({
+      address: this.v.address,
+      event: requestOpenedEvent,
+      args: { requestId: this.id },
+      fromBlock: latest > 999n ? latest - 999n : 0n,
+      toBlock: latest,
+    });
+    const log = logs.at(-1);
+    if (!log) return false;
+    const q = this.quote;
+    this.openBlock = Number(log.blockNumber);
+    this.emit({
+      type: "payment",
+      requestId: this.id,
+      customer,
+      amount: q.price,
+      maxUpstream: q.maxUpstream,
+      expiry: q.expiry,
+      txHash: log.transactionHash!,
+      block: this.openBlock,
+    });
+    return true;
   }
 
   sellerAddress(name: SellerName): Address {

@@ -169,9 +169,12 @@ export async function verifyPayment(header: string, question: string): Promise<{
   if (BigInt(quote.expiry) < now + MIN_QUOTE_LEFT_SECONDS) {
     throw new X402Error("invalid_exact_evm_payload_authorization_nonce", `This quote has less than ${MIN_QUOTE_LEFT_SECONDS} s left (expiry ${quote.expiry}, chain time ${now}); ask again for a new one`);
   }
-  // one payment per quote, read from chain so every instance agrees
+  // one payment per quote, read from chain so every instance agrees. Anyone may relay the payer's signed payAndOpen,
+  // so a request that is open with nothing spent yet was paid by this payer but not served: serve it. Closed,
+  // refunded or already spending means it was served.
   const onchain = await getRequest(quote.requestId as Hex);
-  if (onchain.status !== 0) throw new X402Error("invalid_exact_evm_payload_authorization_nonce", "This requestId was already paid");
+  const openUnserved = onchain.status === 1 && onchain.spent === 0n && getAddress(onchain.customer) === from;
+  if (onchain.status !== 0 && !openUnserved) throw new X402Error("invalid_exact_evm_payload_authorization_nonce", "This requestId was already paid");
   if (validAfter >= now) throw new X402Error("invalid_exact_evm_payload_authorization_valid_after", `authorization.validAfter ${validAfter} is not before chain time ${now}`, quote);
   if (validBefore <= now + MIN_VALID_SECONDS) {
     throw new X402Error("invalid_exact_evm_payload_authorization_valid_before", `authorization.validBefore ${validBefore} has passed or ends within ${MIN_VALID_SECONDS}s (chain time ${now})`, quote);
@@ -188,7 +191,7 @@ export async function verifyPayment(header: string, question: string): Promise<{
   });
   if (!ok) throw new X402Error("invalid_exact_evm_payload_signature", "The signature does not recover to authorization.from for tUSD8's ReceiveWithAuthorization", quote);
 
-  const balance = await tokenBalance(from);
+  const balance = openUnserved ? value : await tokenBalance(from);
   if (balance < value) throw new X402Error("insufficient_funds", `${from} holds ${balance} tUSD8 units; this request costs ${quote.price}`, quote);
 
   return { quote, from, payment: { from, validAfter, validBefore, signature } };
