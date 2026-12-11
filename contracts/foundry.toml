@@ -7,6 +7,8 @@ evm_version = "shanghai"
 optimizer = true
 optimizer_runs = 10000
 via_ir = true
+# A bare `forge test` forks Aevum testnet's public RPC (two suites need tUSD8's real code); check.sh passes its own --fork-url.
+eth_rpc_url = "https://rpc-test.qday.info"
 
 [rpc_endpoints]
 aevum = "https://rpc-test.qday.info"

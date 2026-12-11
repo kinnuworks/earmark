@@ -173,7 +173,7 @@ Contract tests on their own:
 
 ```sh
 anvil --fork-url https://rpc-test.qday.info --port 8611 --chain-id 44005 --hardfork shanghai &
-cd contracts && forge test --fork-url http://127.0.0.1:8611
+cd contracts && forge test --fork-url http://127.0.0.1:8611   # or plain `forge test`: it forks the public Aevum RPC
 ```
 
 The app's agent needs a model API key in `web/.env.development.local`; [web/.env.example](web/.env.example) lists every variable. [contracts/README-contracts.md](contracts/README-contracts.md) documents the contract, its roles, events and refusal codes.
