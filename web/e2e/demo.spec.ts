@@ -1376,7 +1376,10 @@ test("stats: totals across the three vaults come from chain, and no vault ever p
   const after = (await (await request.get("/api/stats")).json()).stats;
   expect(after.totals.requests).toBeGreaterThanOrEqual(before.totals.requests + 1);
   expect(after.totals.closed).toBeGreaterThanOrEqual(before.totals.closed + 1);
-  expect(after.totals.charges).toBeGreaterThanOrEqual(before.totals.charges + 2);
+  // the model may answer in one call or buy lookups first: expect at least the charges this run reported
+  const charged = events.filter((e) => e.type === "purchase" && e.outcome === "charged").length;
+  expect(charged).toBeGreaterThanOrEqual(1);
+  expect(after.totals.charges).toBeGreaterThanOrEqual(before.totals.charges + charged);
   expect(after.paidToAttackerUnits).toBe("0");
   expect(after.source).toBe("rpc"); // a local fork: the explorer can't see it
 });
