@@ -58,6 +58,7 @@ How it would make money: a small fee per closed request. That's our plan, not so
   ```
 
   Last run (11 Dec 2026, to block 5,369,685): PASS, 15 requests, 0 problems; output in [evidence/onchain/verify.md](evidence/onchain/verify.md).
+- CI on every push ([GitHub Actions](https://github.com/kinnuworks/earmark/actions/workflows/ci.yml)): all 75 contract tests (unit, fuzz, invariants) on a fork of Aevum testnet with the real tUSD8 code, web typecheck and lint, and verify.mjs re-reading every live request. First green run, 11 Dec 2026: https://github.com/kinnuworks/earmark/actions/runs/48711637102
 
 ## Safety controls, and where to check each
 
